@@ -404,11 +404,12 @@
       }
       // طلبات تسجيل مستنية التفعيل
       const pendingReqs = reqs.filter(r => r.status === 'pending');
+      // أي طلب جديد يظهر على طول، ولو عدّى عليه يوم يبقى عاجل
       for (const r of pendingReqs) {
-        if (Date.now() - new Date(r.created_at).getTime() < DAY) continue;
+        const late = Date.now() - new Date(r.created_at).getTime() >= DAY;
         const p = parents.find(x => x.id === r.parent_id) || {};
-        add('high', 'طلب تسجيل مستني التفعيل ' + ago(r.created_at) + (p.full_name ? ': ' + p.full_name : ''),
-          'ولي الأمر مستني. فعّل الحساب أو ارفضه بسبب.',
+        add(late ? 'high' : 'mid', (late ? 'طلب تسجيل مستني التفعيل ' + ago(r.created_at) : 'طلب تسجيل جديد مستني التفعيل') + (p.full_name ? ': ' + p.full_name : ''),
+          'ولي الأمر مستني. افتح «مراجعة الطلبات» وفعّل الحساب أو ارفضه بسبب.',
           [{ label: 'مراجعة الطلبات', run: () => requests(), primary: true }, p.id && viewAs ? { label: 'فتح لوحته', run: () => viewAs(p.id) } : null]);
       }
       // حساب اتعمل وما كمّل طلب التسجيل
@@ -479,18 +480,20 @@
       }
       const order = { high: 0, mid: 1, low: 2 };
       list.sort((a, b) => order[a.level] - order[b.level]);
-      return { list, failed: failed.length };
+      return { list, failed: failed.length, pending: pendingReqs.length };
     }
 
-    function setProblemCount(n) {
+    function setProblemCount(n, pending) {
       const button = shell.querySelector('.support-sidebar [data-area="problems"]');
       if (button) button.innerHTML = 'المشاكل' + (n ? ' <em class="support-count">' + n + '</em>' : '');
+      const reqButton = shell.querySelector('.support-sidebar [data-area="registration_requests"]');
+      if (reqButton && pending !== undefined) reqButton.innerHTML = 'طلبات التسجيل' + (pending ? ' <em class="support-count">' + pending + '</em>' : '');
     }
     async function problems(body) {
       body.textContent = 'نفحص المنصة…';
-      const { list, failed } = await findProblems();
+      const { list, failed, pending } = await findProblems();
       current.issues = list;
-      setProblemCount(list.length);
+      setProblemCount(list.length, pending);
       const levelName = { high: ['عاجل', 'st-bad'], mid: ['مهم', 'st-warn'], low: ['متابعة', 'st-info'] };
       body.innerHTML = (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
         (list.length ? '<p class="support-note">' + list.length + (list.length === 1 ? ' مشكلة' : ' مشاكل') + '. كل مشكلة جنبها الحل، ولما تتحل تختفي بعد «تحديث».</p><div class="issue-list">' + list.map((it, i) =>
@@ -559,6 +562,11 @@
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-dialog-close')) { if (!current.pending) dialog.close(); return; }
+      // «طلبات التسجيل» تفتح شاشة المراجعة (التفعيل والرفض)، مش جدول السجلات
+      if (button.dataset.area === 'registration_requests') {
+        requests().catch(() => { open({ sb, profile, root, toast, requests, newPlayers, viewAs }); toast('تعذر تحميل الطلبات'); });
+        return;
+      }
       if (button.dataset.area) go(button.dataset.area);
       if (button.hasAttribute('data-support-refresh')) load();
       if (button.hasAttribute('data-support-requests')) {
@@ -723,7 +731,7 @@
         current.pending = submit.disabled = false;
       }
     });
-    findProblems().then(r => setProblemCount(r.list.length), () => {});
+    findProblems().then(r => setProblemCount(r.list.length, r.pending), () => {});
     return load(startArea === 'overview' || areas[startArea] ? startArea : 'overview');
   }
 
