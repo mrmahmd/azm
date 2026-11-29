@@ -69,3 +69,5 @@
   .super-print th { background: #eee; }
   .super-print tr { break-inside: avoid; }
 }
+.super-total { margin-top: 10px; font-size: .95rem; color: var(--text-soft); }
+.super-total b { color: var(--gold); font-size: 1.1rem; }

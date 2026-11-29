@@ -89,7 +89,8 @@
     const periodSelection = { month: currentMonth, mode: 'month' };
     const state = {
       tab: granted[0], sequence: 0, detail: 0, dataset: null, output: null,
-      page: {}, group: '', search: '', filter: '', reportKind: 'summary'
+      page: {}, group: '', search: '', filter: '', reportKind: 'summary',
+      fin: { method: '', status: '', group: '', search: '' }
     };
 
     root.innerHTML = '<div class="shell supervisor-shell"><aside class="side"><div class="side-head">' +
@@ -136,7 +137,8 @@
     async function fetchData(tab) {
       const period = tab === 'overview' ? D.periodFor(currentMonth, 'month', now) : D.periodFor(periodSelection.month, periodSelection.mode, now);
       const jobs = { first: base() };
-      if (tab === 'players') jobs.parents = read.parents();
+      if (tab === 'players' || tab === 'finance') jobs.parents = read.parents();
+      if (tab === 'finance' && can('finance')) { jobs.items = read.financeItems(); jobs.settings = read.settings(['offer_seats']); }
       if (tab === 'subscriptions' || tab === 'overview') jobs.settings = read.settings(['offer_seats']);
       if (tab === 'reports' || tab === 'overview') jobs.attendance = read.attendance(period);
       if (tab === 'reports') jobs.reports = read.reports(period);
@@ -146,8 +148,8 @@
       }
       const { first: shared, parents, ...result } = Object.fromEntries(await Promise.all(
         Object.entries(jobs).map(async ([key, job]) => [key, await job])));
-      const actors = result.finance && tab !== 'overview'
-        ? await read.paymentActors([...new Set(result.finance.payments.map(row => row.recorded_by).filter(Boolean))]) : [];
+      const actorIds = [...(result.finance ? result.finance.payments.map(row => row.recorded_by) : []), ...(result.items || []).map(row => row.payment?.recorded_by)];
+      const actors = tab !== 'overview' && actorIds.some(Boolean) ? await read.paymentActors([...new Set(actorIds.filter(Boolean))]) : [];
       return { ...shared, ...result, period, actors: D.index(actors), parents: D.index(parents || []) };
     }
     async function load(tab = state.tab) {
@@ -189,7 +191,7 @@
         ['ينتهي خلال 7 أيام', num(stats.statuses.soon), colors[3]],
         ['مقاعد العرض المتبقية', num(seatCount), colors[0]]
       ];
-      if (fin) tiles.splice(1, 0, ['إيراد الشهر المحصّل', money(fin.collected), colors[0]], ['متأخرات الفترة تقديريًا', money(fin.arrears), colors[4]]);
+      if (fin) tiles.splice(1, 0, ['إيراد الشهر المحصّل', money(fin.collected), colors[0]]);
       const trend = D.monthSeries(currentMonth).map(month => [
         D.monthName(month), D.newPlayers(stats.history, D.periodFor(month, 'month', now)).length
       ]);
@@ -281,28 +283,74 @@
         row.map((cell, index) => escape(index === output.moneyColumn ? money(cell) : cell ?? '—')))));
     }
 
+    const methodNames = { salla: 'سلة', cash: 'كاش', card: 'بطاقة' };
+    const monthsNames = { 1: 'شهر', 2: 'شهرين', 6: '6 شهور', 12: 'سنة' };
+    const finStates = { unregistered: ['مدفوع، ولي الأمر ما سجّلش', 'warn'], waiting: ['مستني التفعيل أو المجموعة', 'info'], upcoming: ['لسه ما بدأش', 'info'], live: ['شغّال', 'ok'], ended: ['خلص', 'off'] };
+    function finState(item) {
+      if (item.order?.status === 'available') return 'unregistered';
+      if (!item.subscription_id) return 'waiting';
+      if (item.start_date > now) return 'upcoming';
+      return item.end_date >= now ? 'live' : 'ended';
+    }
     function finance(data) {
-      const current = D.financeStats(data.finance, data.subscriptionRows, data.period);
-      const items = [
-        ['المحصّل خلال الفترة', money(current.collected), colors[1]], ['المتوقع تقديريًا', money(current.expected), colors[0]],
-        ['المتأخرات تقديريًا', money(current.arrears), colors[4]],
-        ['نسبة تحصيل المستحق', pct(D.ratio(current.collectedForDue, current.expected)), colors[2]],
-        ['قيمة خصم العرض تقديريًا', money(current.discount), colors[3]]
+      const period = data.period;
+      const sum = list => list.reduce((total, item) => total + (Number(item.amount) || 0), 0);
+      const paidDay = item => D.today(new Date(item.payment.paid_at));
+      const items = (data.items || []).filter(item => item.payment && item.amount != null);
+      const within = (list, p) => list.filter(item => { const day = paidDay(item); return day >= p.start && day <= p.through; });
+      const current = within(items, period);
+      const revenue = sum(current);
+      const previousMonth = D.monthSeries(period.start.slice(0, 7), 2)[0];
+      const previous = periodSelection.mode === 'month' ? sum(within(items, D.periodFor(previousMonth, 'month', now))) : null;
+      const change = previous ? Math.round((revenue - previous) / previous * 100) : null;
+      const unregistered = items.filter(item => item.order?.status === 'available');
+      const amountBySub = new Map(items.filter(item => item.subscription_id).map(item => [item.subscription_id, Number(item.amount)]));
+      const soon = data.stats.items.filter(entry => entry.row && !entry.upcoming && entry.row.end_date >= now && entry.row.end_date <= D.offsetDay(now, 30));
+      const expected = soon.reduce((total, entry) => total + (amountBySub.get(entry.row.id) || 0), 0);
+      const seatLimit = data.settings?.offer_seats;
+      const offerUsed = items.filter(item => item.is_offer).length;
+      const tiles = [
+        ['إيراد الفترة', money(revenue), colors[0]],
+        ['مقارنة بالشهر اللي فات', change == null ? '—' : (change > 0 ? '+' : '') + num(change) + '%', change != null && change < 0 ? colors[4] : colors[1]],
+        ['اشتراكات مدفوعة', num(current.length), colors[2]],
+        ['متوسط الاشتراك', money(current.length ? revenue / current.length : null), colors[3]],
+        ['مدفوع وولي الأمر ما سجّلش', num(unregistered.length) + ' · ' + money(sum(unregistered)), colors[4]],
+        ['متوقع تجديده خلال 30 يوم', num(soon.length) + ' · ' + money(expected), colors[1]],
+        ['مقاعد عرض التأسيس الباقية', seatLimit == null ? '—' : num(Math.max(0, seatLimit - offerUsed)), colors[0]]
       ];
-      const outstanding = current.due.filter(item => item.outstanding > 0)
-        .sort((a, b) => b.outstanding - a.outstanding);
-      const contracts = D.groupBy(current.due, item => item.row.plan);
-      state.output = ledger(data, current);
-      return title(data.period.label) + periodForm(false) + kpis(items) +
-        '<p class="super-note">المتوقع والمتأخرات والخصم تُقدّر بأسعار الباقات الحالية. المحصّل من سجلات الدفع الفعلية.</p>' +
-        '<div class="grid grid-2">' + card('المتوقع والمحصّل للاشتراكات المستحقة',
-          chart([['المتوقع', current.expected, colors[0]], ['المحصّل من المستحق', current.collectedForDue, colors[1]]], false, true)) +
-        card('الاشتراكات المستحقة حسب الباقة', chart([...contracts].map(([key, value]) => [plan(key), value.length]))) + '</div>' +
-        '<div class="super-section">' + card('المتأخرات',
-          pagination('arrears', outstanding, rows => table(['اللاعب', 'تاريخ بدء الاشتراك', 'المتبقي تقديريًا'],
-            rows.map(item => [escape(person(data.playerIndex.get(item.row.player_id))), fmt(item.row.start_date), money(item.outstanding)])))) + '</div>' +
-        '<div class="super-section">' + card('سجل المدفوعات', (state.output.rows.length ? exportButtons(false) : '') +
-          outputTable(state.output, 'finance')) + '</div>';
+      const f = state.fin, needle = normalize(f.search);
+      const rows = current.filter(item => {
+        const player = data.playerIndex.get(item.player_id);
+        const parent = player && data.parents.get(player.parent_id);
+        return (!f.method || item.order?.method === f.method) && (!f.status || finState(item) === f.status) &&
+          (!f.group || (player?.group_id || 'none') === f.group) &&
+          (!needle || [item.order?.order_no, item.order?.phone, player?.full_name, parent?.full_name].some(value => normalize(value).includes(needle)));
+      }).sort((x, y) => y.payment.paid_at.localeCompare(x.payment.paid_at));
+      state.output = {
+        title: 'سجل الاشتراكات المالية', moneyColumn: 10,
+        columns: ['تاريخ الدفع', 'رقم الطلب', 'الطريقة', 'النوع', 'الابن', 'ولي الأمر', 'المجموعة', 'المدة', 'من', 'إلى', 'المبلغ (ريال)', 'الحالة', 'سجّله'],
+        rows: rows.map(item => {
+          const player = data.playerIndex.get(item.player_id), parent = player && data.parents.get(player.parent_id), actor = data.actors.get(item.payment.recorded_by);
+          return [paidDay(item), item.order?.order_no || '—', methodNames[item.order?.method] || '—', item.order?.kind === 'renewal' ? 'تجديد' : 'جديد',
+            player?.full_name || 'الابن ' + item.position + ' (لم يسجّل)', parent?.full_name || item.order?.phone || '—',
+            player ? groupName(data, player.group_id) : '—', monthsNames[item.months] || '—', item.start_date || '—', item.end_date || '—',
+            D.number(item.amount), finStates[finState(item)][0], actor?.full_name || actor?.username || '—'];
+        })
+      };
+      const groups = [['', 'كل المجموعات'], ...data.groups.map(row => [row.id, row.name]), ['none', 'بدون مجموعة']];
+      const filters = '<form class="super-tools" data-super-fin-filter><label>بحث<input type="search" name="search" maxlength="80" value="' + escape(f.search) + '" placeholder="رقم الطلب أو الاسم أو الجوال"></label>' +
+        labelSelect('الطريقة', 'method', [['', 'الكل'], ['salla', 'سلة'], ['cash', 'كاش'], ['card', 'بطاقة']], f.method) +
+        labelSelect('الحالة', 'status', [['', 'الكل'], ...Object.entries(finStates).map(([key, [label]]) => [key, label])], f.status) +
+        labelSelect('المجموعة', 'group', groups, f.group) + '<button class="btn btn-gold btn-sm">تصفية</button></form>';
+      const methodChart = chart(['salla', 'cash', 'card'].map((key, index) => [methodNames[key], sum(current.filter(item => item.order?.method === key)), colors[index]]), false, true);
+      const kindChart = chart([['اشتراكات جديدة', sum(current.filter(item => item.order?.kind !== 'renewal')), colors[1]], ['تجديدات', sum(current.filter(item => item.order?.kind === 'renewal')), colors[0]]], false, true);
+      const trend = chart(D.monthSeries(currentMonth).map(month => [D.monthName(month), sum(within(items, D.periodFor(month, 'month', now)))]), false, true);
+      const totalRow = rows.length ? '<p class="super-total">الإجمالي <b>' + money(sum(rows)) + '</b> · ' + num(rows.length) + ' اشتراك</p>' : '';
+      return title(period.label) + periodForm(false) + kpis(tiles) +
+        '<p class="super-note">المبالغ هي اللي المدرب سجّلها فعلًا لكل ابن، من لحظة إضافة الطلب، حتى لو ولي الأمر لسه ما سجّلش حسابه.</p>' +
+        '<div class="grid grid-2">' + card('الإيراد حسب طريقة الدفع', methodChart) + card('جديد وتجديد', kindChart) + '</div>' +
+        '<div class="super-section">' + card('الإيراد خلال الأشهر الستة', trend) + '</div>' +
+        '<div class="super-section">' + card('سجل الاشتراكات المالية', filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>';
     }
 
     function reportOutput(data) {
@@ -482,6 +530,14 @@
         state.group = String(values.get('group') || '');
         state.filter = String(values.get('filter') || '');
         state.page.players = 0;
+        render();
+      }
+      if (form.matches('[data-super-fin-filter]')) {
+        event.preventDefault();
+        const values = new FormData(form);
+        state.fin = { search: String(values.get('search') || '').trim(), method: String(values.get('method') || ''),
+          status: String(values.get('status') || ''), group: String(values.get('group') || '') };
+        state.page.finance = 0;
         render();
       }
       if (form.matches('[data-super-period]')) {

@@ -539,3 +539,51 @@ table.t.wide { min-width: 760px; }
 /* ---------- الدعم الفني يشاهد لوحة مستخدم ---------- */
 .viewas-bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px clamp(12px, 3vw, 24px); background: #3a2d0e; border-bottom: 1px solid rgba(213, 166, 62, .55); color: #f6dc9b; font-size: 13px; line-height: 1.7; }
 .viewas-bar b { color: #fff; }
+
+/* ---------- لوحة المدرب ---------- */
+.coach-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.c-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.c-title .page-title { margin-bottom: 0; }
+.c-block { margin-top: 18px; }
+.c-block h3 { font-size: 1rem; font-weight: 800; margin-bottom: 10px; }
+.c-list { display: grid; gap: 10px; }
+.c-card { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: rgba(255, 255, 255, .035); border: 1px solid var(--line); border-inline-start: 4px solid var(--line); }
+.c-card.c-high { border-inline-start-color: var(--gold); }
+.c-card.c-mid { border-inline-start-color: var(--blue); }
+.c-card.c-low { border-inline-start-color: rgba(255, 255, 255, .2); }
+.c-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.c-head h3 { font-size: .98rem; font-weight: 800; line-height: 1.6; }
+.c-player .c-head > div { flex: 1; min-width: 0; }
+.c-order { font-size: 1.1rem; font-weight: 900; color: var(--gold); letter-spacing: .3px; }
+.c-items { list-style: none; display: grid; gap: 6px; padding: 0; margin: 0; }
+.c-items li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); font-size: 13px; }
+.c-items li span { color: var(--text-soft); flex: 1; min-width: 160px; }
+.c-sessions { list-style: none; display: grid; gap: 8px; padding: 0; }
+.c-sessions li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: rgba(213, 166, 62, .08); border: 1px solid rgba(213, 166, 62, .25); }
+.c-sessions li span:last-child { margin-inline-start: auto; }
+.c-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.c-filters input, .c-filters select { border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--text); background: rgba(255, 255, 255, .04); font: inherit; min-width: 0; }
+.c-filters input { flex: 1 1 220px; }
+.c-filters select option { background: #13231b; }
+.c-table { width: 100%; font-size: 13px; }
+.c-table tfoot td { font-weight: 900; color: var(--gold); }
+.modal-box.c-wide { max-width: 640px; }
+.c-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.c-methods button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.c-methods button.on { border-color: var(--gold); background: rgba(213, 166, 62, .16); color: var(--gold); }
+.c-item { display: grid; gap: 10px; padding: 12px; margin-top: 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, .025); }
+.c-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.c-item-head b { color: var(--gold); }
+.c-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.c-check input { accent-color: var(--gold); width: 18px; height: 18px; }
+.c-total { margin-top: 12px; font-weight: 800; color: var(--gold); }
+.c-number { display: grid; gap: 2px; margin: 12px 0; padding: 14px; border-radius: 14px; text-align: center; background: rgba(213, 166, 62, .1); border: 1px solid rgba(213, 166, 62, .4); }
+.c-number span { font-size: 12px; color: var(--text-soft); }
+.c-number b { font-size: 1.8rem; font-weight: 900; color: var(--gold); letter-spacing: 1px; }
+[hidden] { display: none !important; }
+
+/* ---------- التسجيل: الأبناء بعدد الطلب ---------- */
+.kids-note { font-size: 13px; color: var(--text-soft); line-height: 1.7; }
+.kids-note b { color: var(--gold); }
+.kids-progress { font-size: 12.5px; font-weight: 700; color: var(--yellow, #f3c74f); }
+.kids-progress.done { color: var(--green); }

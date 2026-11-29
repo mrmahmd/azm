@@ -15,7 +15,7 @@
     account_suspend: 'إيقاف حساب', account_restore: 'إعادة فتح حساب',
     account_sessions: 'إنهاء الجلسات', account_unlock: 'رفع القفل',
     account_recovery_requested: 'طلب استعادة كلمة المرور',
-    salla: 'سلة', cash: 'كاش', card: 'بطاقة', available: 'متاح', claimed: 'مُستخدم'
+    salla: 'سلة', cash: 'كاش', card: 'بطاقة', available: 'متاح', claimed: 'مُستخدم', renewal: 'تجديد', new: 'جديد'
   };
   const dateFormat = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh'
@@ -24,8 +24,8 @@
   const areas = {
     profiles: ['الحسابات', 'created_at', 'username', { full_name: 'الاسم', username: 'اسم المستخدم', role: 'الدور', status: 'الحالة', phone: 'الجوال', locked_until: 'مقفل إلى', failed_logins: 'محاولات فاشلة', last_login_at: 'آخر دخول', created_at: 'تاريخ الإنشاء', must_complete_profile: 'الملف غير مكتمل' }],
     activation_codes: ['رموز التفعيل', 'created_at', 'label', { label: 'صاحب الدعوة', role: 'الدور', state: 'الحالة', expires_at: 'تنتهي في', sections: 'الأقسام', used_at: 'تاريخ الاستخدام', used_by: 'الحساب المستخدم', revoked_at: 'تاريخ الإلغاء', created_at: 'تاريخ الإنشاء' }],
-    salla_orders: ['أرقام طلبات سلة', 'created_at', 'order_no', { order_no: 'رقم الطلب', phone: 'جوال المشترك', status: 'الحالة', claimed_by: 'سجّل به', created_at: 'تاريخ الإضافة', claimed_at: 'تاريخ التسجيل', created_by: 'أضافه' }],
-    registration_requests: ['طلبات التسجيل', 'created_at', 'salla_order_no', { salla_order_no: 'طلب سلة', parent_id: 'ولي الأمر', payment_method: 'طريقة الدفع', status: 'الحالة', kind: 'النوع', created_at: 'تاريخ الطلب', reject_reason: 'سبب الرفض', reviewed_at: 'راجعه في', reviewed_by: 'راجعه', receipt_path: 'مسار الإيصال' }],
+    salla_orders: ['الطلبات', 'created_at', 'order_no', { order_no: 'رقم الطلب', method: 'الطريقة', phone: 'جوال ولي الأمر', status: 'الحالة', kind: 'النوع', claimed_by: 'سجّل به', created_at: 'تاريخ الإضافة', claimed_at: 'تاريخ التسجيل', created_by: 'أضافه' }],
+    registration_requests: ['طلبات التسجيل', 'created_at', 'salla_order_no', { salla_order_no: 'رقم الطلب', parent_id: 'ولي الأمر', payment_method: 'طريقة الدفع', status: 'الحالة', kind: 'النوع', created_at: 'تاريخ الطلب', reject_reason: 'سبب الرفض', reviewed_at: 'راجعه في', reviewed_by: 'راجعه', receipt_path: 'مسار الإيصال' }],
     request_players: ['لاعبو الطلبات', 'request_id,player_id', null, { request_id: 'معرّف الطلب', player_id: 'اللاعب' }],
     players: ['اللاعبون', 'created_at', 'full_name', { full_name: 'اسم اللاعب', member_no: 'رقم العضوية', group_id: 'المجموعة', status: 'الحالة', birth_date: 'الميلاد', parent_id: 'ولي الأمر', health_notes: 'ملاحظات صحية', archived_reason: 'سبب الأرشفة', archived_at: 'تاريخ الأرشفة', created_at: 'تاريخ الإنشاء', photo_path: 'مسار صورة اللاعب' }],
     groups: ['المجموعات', 'name', 'name', { name: 'المجموعة', age_category: 'الفئة العمرية', coach_id: 'المدرب', is_active: 'نشطة', color: 'اللون', created_at: 'تاريخ الإنشاء' }],
@@ -69,15 +69,12 @@
   }
   const signupUrl = 'https://azm.sorog.net/portal/#signup';
   // رسالة الترحيب من الدعم الفني بعد تسجيل رقم طلب سلة
-  function welcomeMessage(order) {
-    return 'السلام عليكم ورحمة الله،\nمعك الدعم الفني لأكاديمية عزم لكرة القدم.\n' +
-      'شكرًا لاشتراكك في الأكاديمية، ونتشرف بانضمام ابنك لنا 🌟\n\n' +
-      'باقي خطوة وحدة: أنشئ حسابك في موقع الأكاديمية من الرابط:\n' + signupUrl + '\n\n' +
-      'اختر «اشتركت من متجر سرج (سلة)»، واكتب رقم الطلب: ' + order + '\nوسجّل برقم جوالك هذا.\n\n' +
-      'بعد ما نفعّل حسابك تقدر تتابع اشتراك ابنك ومواعيد الحصص من حسابك.';
+  function welcomeMessage(order, kids = 1) {
+    if (window.AZM_COACH) return window.AZM_COACH.welcomeText(order, kids);
+    return 'السلام عليكم ورحمة الله،\nمعك أكاديمية عزم لكرة القدم.\nباقي خطوة وحدة: أنشئ حسابك من الرابط:\n' + signupUrl + '\nاكتب رقم الطلب: ' + order + '\nوسجّل برقم جوالك هذا.';
   }
-  function welcomeLink(order, mobile) {
-    return 'https://wa.me/966' + mobile.slice(1) + '?text=' + encodeURIComponent(welcomeMessage(order));
+  function welcomeLink(order, mobile, kids = 1) {
+    return 'https://wa.me/966' + mobile.slice(1) + '?text=' + encodeURIComponent(welcomeMessage(order, kids));
   }
   const accountActions = {
     suspend: ['إيقاف الحساب', 'يتوقّف دخول صاحب الحساب إلى البوابة، وتُنهى جلساته الحالية.'],
@@ -121,10 +118,12 @@
   }
   function selectedFields(area) {
     const fields = Object.keys(areas[area][3]).filter(field => field !== 'state');
-    return (compositeKeys.has(area) ? fields : ['id', ...fields]).join(',');
+    const list = (compositeKeys.has(area) ? fields : ['id', ...fields]);
+    if (area === 'salla_orders') list.push('order_items(id)');
+    return list.join(',');
   }
 
-  function open({ sb, profile, root, toast, requests, newPlayers, viewAs, area: startArea }) {
+  function open({ sb, profile, root, toast, requests, newPlayers, viewAs, coach, area: startArea }) {
     // كل انتقال لقسم يضيف خطوة في سجل المتصفح، فزر الرجوع يرجّع للقسم اللي قبله
     const go = area => { window.AZM_NAV?.push({ kind: 'support', area }); return load(area); };
     if (profile.role !== 'support' || profile.status !== 'active') return Promise.resolve();
@@ -154,7 +153,7 @@
     async function overview(body) {
       const summary = [
         ['registration_requests', 'طلبات قيد المراجعة', 'status', 'pending'],
-        ['salla_orders', 'أرقام سلة لم يُسجَّل بها', 'status', 'available'],
+        ['salla_orders', 'طلبات مستنية تسجيل ولي الأمر', 'status', 'available'],
         ['profiles', 'الحسابات النشطة', 'status', 'active'],
         ['players', 'اللاعبون النشطون', 'status', 'active'],
         ['subscriptions', 'الاشتراكات الجارية']
@@ -170,7 +169,7 @@
       body.innerHTML = '<div class="support-stats">' + result.join('') +
         '</div><div class="support-quick"><h3>الإجراءات السريعة</h3><div class="support-actions">' +
         '<button type="button" class="btn btn-gold btn-sm" data-area="problems">المشاكل</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-area="salla_orders">إضافة رقم طلب سلة</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-area="salla_orders">الطلبات</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-create-invite>إصدار رمز تفعيل</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-area="profiles">البحث عن حساب</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-support-requests>مراجعة طلبات التسجيل</button>' +
@@ -200,10 +199,15 @@
       if (current.area === 'salla_orders' && key === 'phone') {
         if (!row.phone) return '—';
         return '<span class="salla-phone"><bdi dir="ltr">' + escapeHtml(row.phone) + '</bdi>' + (row.status === 'available'
-          ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(welcomeLink(row.order_no, row.phone)) + '">واتساب</a>' : '') + '</span>';
+          ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(welcomeLink(row.order_no, row.phone, (row.order_items || []).length || 1)) + '">رسالة التسجيل</a>' : '') + '</span>';
+      }
+      if (current.area === 'salla_orders' && key === 'method') {
+        const n = (row.order_items || []).length;
+        return '<bdi>' + escapeHtml(labels[row.method] || '') + (n ? ' · ' + n + (n === 1 ? ' ابن' : ' أبناء') : '') + '</bdi>';
       }
       if (current.area === 'salla_orders' && key === 'status') {
-        return row.status === 'available' ? '<span class="st st-ok">متاح للتسجيل</span>' : '<span class="st st-off">مُستخدم</span>';
+        if (row.kind === 'renewal') return '<span class="st st-ok">تجديد</span>';
+        return row.status === 'available' ? '<span class="st st-warn">بانتظار تسجيل ولي الأمر</span>' : '<span class="st st-ok">سجّل</span>';
       }
       const value = current.names[row[key]] || row[key];
       return '<bdi>' + escapeHtml(format(value, key)) + '</bdi>';
@@ -261,13 +265,8 @@
       if (area === 'registration_requests') action = '<button type="button" class="btn btn-gold btn-sm" data-support-requests>مراجعة الطلبات</button>';
       body = heading(title, action);
       if (area === 'salla_orders') {
-        body.insertAdjacentHTML('beforebegin', '<form class="support-form salla-add" id="salla-add" data-command="salla_add">' +
-          '<p class="salla-add-title">أضف رقم طلب من لوحة سلة</p><p class="support-note">اكتب رقم الطلب بعد ما تتأكد إنه مدفوع، وجوال المشترك علشان ترسل له رسالة إنشاء الحساب. ولي الأمر يكتب نفس الرقم وقت التسجيل، والرقم يُستخدم مرة وحدة.</p>' +
-          '<div class="salla-fields"><div><label for="salla-number">رقم الطلب</label><span class="salla-input"><input id="salla-number" name="order" type="text" dir="ltr" autocomplete="off" spellcheck="false" required>' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-paste="salla-number">لصق</button></span></div>' +
-          '<div><label for="salla-phone">جوال المشترك</label><span class="salla-input"><input id="salla-phone" name="phone" type="tel" dir="ltr" autocomplete="off" placeholder="05XXXXXXXX">' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-paste="salla-phone">لصق</button></span></div></div>' +
-          '<button class="btn btn-gold btn-sm">حفظ الرقم</button><p role="alert" class="form-error"></p></form>');
+        body.insertAdjacentHTML('beforebegin', '<p class="support-note salla-note">الطلبات بيضيفها المدرب من لوحته بالمدة والمبلغ لكل ابن. هنا تتابع تسجيل أولياء الأمور وتبعت لهم رسالة التسجيل. ولو محتاج تضيف طلب بنفسك:' +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-open-coach="new">افتح «المشتركين الجدد»</button></p>');
       }
       if (searchKey) {
         const fields = area === 'profiles'
@@ -330,7 +329,7 @@
         actions = '<button class="btn btn-gold btn-sm" type="button" data-view-as="' + row.id + '">فتح لوحته</button>' + actions;
       }
       if (current.area === 'salla_orders' && row.status === 'available') {
-        actions = '<button class="btn btn-danger btn-sm" type="button" data-salla-delete>حذف الرقم</button>';
+        actions = '<button class="btn btn-danger btn-sm" type="button" data-salla-delete>حذف الطلب</button>';
       }
       showDialog('تفاصيل السجل', '<dl class="support-details">' + Object.entries(fields).map(([key, name]) =>
         '<div><dt>' + name + '</dt><dd>' + cell(row, key) + '</dd></div>').join('') + '</dl>' +
@@ -384,7 +383,7 @@
         sb.from('profiles').select('id, full_name, username, phone, status, created_at').eq('role', 'parent').in('status', ['pending', 'rejected']),
         sb.from('registration_requests').select('id, parent_id, status, created_at').in('status', ['pending', 'rejected']),
         sb.from('players').select('id, full_name, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), request_players(registration_requests(status, reviewed_at))').eq('status', 'pending').is('group_id', null),
-        sb.from('salla_orders').select('id, order_no, phone, created_at').eq('status', 'available'),
+        sb.from('salla_orders').select('id, order_no, phone, created_at, order_items(id)').eq('status', 'available'),
         sb.from('subscriptions').select('player_id, end_date, plan, players(id, full_name, status, parent:profiles!players_parent_id_fkey(id, full_name, username, phone))').order('end_date', { ascending: false }),
         sb.from('profiles').select('id, full_name, username, role, status, failed_logins, locked_until').or('locked_until.gt."' + nowIso + '",failed_logins.gte.3'),
         sb.from('activation_codes').select('id, label, role, expires_at, used_at, revoked_at').is('used_at', null).is('revoked_at', null),
@@ -399,8 +398,8 @@
       // أرقام طلبات جرّبها أولياء أمور وما لقوها
       for (const m of misses) {
         add('high', 'ولي أمر حاول يسجّل برقم طلب مش موجود: ' + m.order_no,
-          'اتجرّب ' + (m.tries === 1 ? 'مرة' : m.tries === 2 ? 'مرتين' : m.tries + ' مرات') + '، آخرها ' + ago(m.last_at) + '. لو الطلب مدفوع في سلة أضفه، وولي الأمر يقدر يكمّل على طول.',
-          [{ label: 'إضافة الرقم', run: () => addMissing(m.order_no), primary: true }, { label: 'تجاهل', run: () => dismissMiss(m.order_no) }]);
+          'اتجرّب ' + (m.tries === 1 ? 'مرة' : m.tries === 2 ? 'مرتين' : m.tries + ' مرات') + '، آخرها ' + ago(m.last_at) + '. لو الطلب مدفوع في سلة، ضيفه بالمدة والمبلغ وولي الأمر يكمّل على طول.',
+          [coach ? { label: 'إضافته من «المشتركين الجدد»', run: () => coach('new'), primary: true } : null, { label: 'تجاهل', run: () => dismissMiss(m.order_no) }]);
       }
       // طلبات تسجيل مستنية التفعيل
       const pendingReqs = reqs.filter(r => r.status === 'pending');
@@ -434,9 +433,9 @@
       // أرقام سلة اتضافت ومحدش سجّل بها
       for (const o of orders) {
         if (Date.now() - new Date(o.created_at).getTime() < 2 * DAY) continue;
-        add('low', 'رقم طلب ' + o.order_no + ' اتضاف ' + ago(o.created_at) + ' ومحدش سجّل به',
-          o.phone ? 'ابعت رسالة الترحيب تاني لجوال المشترك ' + o.phone + '.' : 'مفيش جوال مسجّل مع الرقم. تواصل مع المشترك من بيانات طلب سلة.',
-          [o.phone ? { label: 'إعادة إرسال الترحيب', href: welcomeLink(o.order_no, o.phone), wa: true } : null]);
+        add('low', 'طلب ' + o.order_no + ' اتضاف ' + ago(o.created_at) + ' وولي الأمر لسه ما سجّلش',
+          o.phone ? 'ابعت رسالة التسجيل تاني لجوال ولي الأمر ' + o.phone + '.' : 'مفيش جوال مسجّل مع الطلب.',
+          [o.phone ? { label: 'إعادة إرسال رسالة التسجيل', href: welcomeLink(o.order_no, o.phone, (o.order_items || []).length || 1), wa: true } : null]);
       }
       // اشتراكات قربت تخلص أو خلصت
       const today = todayRiyadh(), seen = new Set();
@@ -503,11 +502,6 @@
             : '<button type="button" class="btn ' + (a.primary ? 'btn-gold' : 'btn-ghost') + ' btn-sm" data-fix="' + i + '-' + j + '">' + escapeHtml(a.label) + '</button>').join('') + '</div>' : '') + '</article>').join('') + '</div>'
           : '<p class="support-empty">مفيش مشاكل دلوقتي 👌</p>');
     }
-    async function addMissing(order) {
-      const { error } = await sb.from('salla_orders').insert({ order_no: order });
-      toast(error ? (error.code === '23505' ? 'الرقم مسجّل قبل كذا' : 'تعذّر إضافة الرقم') : 'تمت إضافة الرقم ' + order);
-      load();
-    }
     async function dismissMiss(order) {
       const { error } = await sb.from('salla_order_misses').delete().eq('order_no', order);
       toast(error ? 'تعذّر التجاهل' : 'اتشال من القائمة');
@@ -564,9 +558,10 @@
       if (button.hasAttribute('data-dialog-close')) { if (!current.pending) dialog.close(); return; }
       // «طلبات التسجيل» تفتح شاشة المراجعة (التفعيل والرفض)، مش جدول السجلات
       if (button.dataset.area === 'registration_requests') {
-        requests().catch(() => { open({ sb, profile, root, toast, requests, newPlayers, viewAs }); toast('تعذر تحميل الطلبات'); });
+        requests().catch(() => { open({ sb, profile, root, toast, requests, newPlayers, viewAs, coach }); toast('تعذر تحميل الطلبات'); });
         return;
       }
+      if (button.dataset.openCoach && coach) { coach(button.dataset.openCoach); return; }
       if (button.dataset.area) go(button.dataset.area);
       if (button.hasAttribute('data-support-refresh')) load();
       if (button.hasAttribute('data-support-requests')) {
@@ -601,9 +596,9 @@
         }, () => { field.focus(); toast('ما قدرنا نقرأ الحافظة. اضغط مطوّلًا على الخانة واختر لصق'); });
       }
       if (button.hasAttribute('data-salla-delete') && detailRow) {
-        showDialog('حذف رقم الطلب', '<form class="support-form" data-command="salla_delete" data-target="' + detailRow.id + '">' +
-          '<p>يُحذف الرقم <b dir="ltr">' + escapeHtml(detailRow.order_no) + '</b> من القائمة، وما يقدر أحد يسجّل به بعد كذا.</p>' +
-          '<p role="alert" class="form-error"></p><button class="btn btn-danger">حذف الرقم</button></form>');
+        showDialog('حذف الطلب', '<form class="support-form" data-command="salla_delete" data-target="' + detailRow.id + '">' +
+          '<p>يُحذف الطلب <b dir="ltr">' + escapeHtml(detailRow.order_no) + '</b> ومبالغه من المالية، وما يقدر أحد يسجّل به بعد كذا.</p>' +
+          '<p role="alert" class="form-error"></p><button class="btn btn-danger">حذف الطلب</button></form>');
       }
       if (button.hasAttribute('data-support-copy')) {
         const field = dialog.querySelector('#support-secret');
@@ -626,7 +621,7 @@
       const input = new FormData(form);
       if (form.id === 'support-search') {
         current.search = String(input.get('query')).trim();
-        if (current.area === 'salla_orders') current.search = digits(current.search);
+        if (current.area === 'salla_orders' && !/AZM/i.test(current.search)) current.search = digits(current.search);
         current.profileField = input.get('field') === 'username' ? 'username' : 'full_name';
         current.page = 0;
         load();
@@ -641,25 +636,6 @@
       alert.textContent = '';
       try {
         let response;
-        if (action === 'salla_add') {
-          const order = digits(input.get('order'));
-          const mobile = phone(input.get('phone'));
-          if (!/^\d{3,20}$/.test(order)) { alert.textContent = 'رقم الطلب لازم يكون أرقام فقط (من 3 إلى 20 رقم).'; return; }
-          if (mobile && !/^05\d{8}$/.test(mobile)) { alert.textContent = 'جوال المشترك يبدأ بـ 05 ويتكون من 10 أرقام، أو اتركه فاضي.'; return; }
-          response = await sb.from('salla_orders').insert({ order_no: order, phone: mobile || null });
-          if (response.error) {
-            alert.textContent = response.error.code === '23505' ? 'الرقم ' + order + ' مسجّل قبل كذا.' : 'تعذّر حفظ الرقم. حاول مرة أخرى.';
-            return;
-          }
-          current.search = '';
-          current.page = 0;
-          load();
-          if (!mobile) { toast('تم حفظ رقم الطلب ' + order); return; }
-          showDialog('تم حفظ رقم الطلب', '<div class="support-form"><p>رقم الطلب <b dir="ltr">' + order + '</b> صار جاهز للتسجيل. أرسل للمشترك على <bdi dir="ltr">' + mobile + '</bdi> رسالة إنشاء الحساب:</p>' +
-            '<div class="salla-wa-preview">' + escapeHtml(welcomeMessage(order)) + '</div>' +
-            '<a class="btn btn-wa" target="_blank" rel="noopener" href="' + escapeHtml(welcomeLink(order, mobile)) + '">أرسل عبر واتساب</a></div>');
-          return;
-        }
         if (action === 'prices') {
           const values = ['price', 'offer_price', 'offer_seats'].map(key => [key, Number(input.get(key))]);
           if (values.some(([key, v]) => !Number.isInteger(v) || v < (key === 'offer_seats' ? 0 : 1))) { alert.textContent = 'اكتب أرقام صحيحة.'; return; }
@@ -697,12 +673,11 @@
           return;
         }
         if (action === 'salla_delete') {
-          response = await sb.from('salla_orders').delete().eq('id', id).eq('status', 'available').select('id');
-          if (response.error) throw response.error;
-          if (!response.data.length) { alert.textContent = 'الرقم اتسجّل به ولي أمر، فما ينفع يتحذف. حدّث القائمة.'; return; }
+          response = await sb.rpc('coach_delete_order', { p_order: id });
+          if (response.error) { alert.textContent = /in use/.test(response.error.message) ? 'ولي الأمر سجّل بالطلب ده، فما ينفع يتحذف. حدّث القائمة.' : 'تعذّر الحذف.'; return; }
           reloadOnClose = true;
           dialog.close();
-          toast('تم حذف الرقم');
+          toast('تم حذف الطلب');
           return;
         }
         if (['create', 'replace', 'revoke'].includes(action)) {

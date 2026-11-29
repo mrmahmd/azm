@@ -106,3 +106,4 @@
 .inline-form .form-error { flex-basis: 100%; }
 .slot-list { list-style: none; display: grid; gap: 6px; margin: 12px 0; padding: 0; }
 .slot-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); font-size: .9rem; }
+.salla-note { margin-bottom: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

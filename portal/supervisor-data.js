@@ -92,6 +92,11 @@
       ]);
       return { payments, prices };
     }
+    // كل اشتراك مدفوع (صف لكل ابن): المبلغ وطريقة الدفع والطلب، حتى لو ولي الأمر ما سجّلش
+    function financeItems() {
+      return all('order_items', 'id,position,months,start_date,end_date,amount,is_offer,player_id,subscription_id,' +
+        'payment:payments(paid_at,recorded_by),order:salla_orders(order_no,method,kind,status,phone,created_at)', ['id']);
+    }
     async function activity() {
       const { data, error } = await sb.rpc('supervisor_activity');
       if (error) throw error;
@@ -117,7 +122,7 @@
       }
       return (await Promise.all(pages)).flat();
     }
-    return { roster, groups, parents, parent, subscriptions, attendance, reports, settings, financeInputs, activity, player, report, playerPayments, paymentActors };
+    return { roster, groups, parents, parent, subscriptions, attendance, reports, settings, financeInputs, financeItems, activity, player, report, playerPayments, paymentActors };
   }
 
   function index(rows) {

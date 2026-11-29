@@ -153,19 +153,28 @@
   }
 
   /* ---------- إرسال طلب التسجيل (عملية واحدة على الخادم) ---------- */
-  function submitRequest(method, order, kids) {
-    return sb.rpc('submit_registration', { p_method: method, p_order: order || null, p_kids: kids }).then(function (r) {
+  function submitRequest(order, kids) {
+    return sb.rpc('submit_registration', { p_order: order, p_kids: kids }).then(function (r) {
       if (r.error) throw r.error;
       return r.data;
     });
   }
   var ORDER_MSG = {
-    not_found: 'رقم الطلب غير مسجّل عندنا. تأكد من الرقم في رسالة سلة، ولو متأكد منه تواصل معنا ونضيفه.',
-    used: 'رقم الطلب هذا اتسجّل به حساب قبل. لو عندك حساب سجّل دخولك، أو تواصل معنا.',
-    invalid: 'رقم الطلب أرقام فقط، زي ما يظهر في رسالة سلة.',
+    not_found: 'رقم الطلب ده مش مسجّل عندنا. اتأكد منه من رسالة الأكاديمية أو رسالة سلة، أو تواصل معنا.',
+    phone: 'رقم الجوال ده مش هو المسجّل مع الطلب. اكتب نفس الجوال اللي اديته للمدرب.',
+    used: 'رقم الطلب ده اتسجّل بيه حساب قبل كده. لو عندك حساب سجّل دخولك، أو تواصل معنا.',
+    invalid: 'اكتب رقم الطلب زي ما وصلك في الرسالة.',
     too_many: 'محاولات كثيرة. انتظر ربع ساعة وحاول مرة ثانية.',
-    request_exists: 'عندك طلب قيد المراجعة.'
+    request_exists: 'عندك طلب قيد المراجعة.',
+    kids_count: 'عدد الأبناء لازم يكون نفس العدد اللي في الطلب.'
   };
+  var MONTHS_LABEL = { 1: 'شهر', 2: 'شهرين', 6: '6 شهور', 12: 'سنة' };
+  // رقم الطلب: سلة أرقام، والكاش AZM-1001 (ولو كتب 1001 بس المنصة تفهمه)
+  function cleanOrder(v) {
+    var x = toDigits(v).toUpperCase().replace(/[\s#]/g, '');
+    if (/^AZM-?\d+$/.test(x)) return 'AZM-' + x.replace(/^AZM-?/, '');
+    return x.replace(/\D/g, '');
+  }
   var PAY_NAMES = { salla: 'سلة', cash: 'كاش', card: 'بطاقة' };
   var PLAN_NAMES = { offer: 'عرض التأسيس', monthly: 'شهري' };
   var VENUE = 'حي الزهراء';
@@ -213,50 +222,50 @@
       (staff ? '' : '<a class="back-home" href="../">← الموقع الرئيسي</a>'));
   }
   /* ---------- خطوات تسجيل ولي الأمر ----------
-     1. طريقة الدفع  2. رقم طلب سلة (لو سلة)  3. البيانات والأبناء
-     نفس الخطوات لولي الأمر الجديد، ولصاحب حساب ما كمّل طلبه أو انرفض طلبه. */
-  var reg = { method: null, order: null, reason: null };
+     1. رقم الطلب والجوال  2. بياناته وبيانات الأبناء بعدد الصفوف اللي في الطلب
+     المدرب أضاف الطلب بالمدة والمبلغ لكل ابن، وولي الأمر يكتب الأسماء، والمنصة تربط كل ابن باشتراكه. */
+  var reg = { order: null, phone: null, items: null, reason: null };
   function regTitle() { return session ? (reg.reason ? 'أعد إرسال طلبك' : 'كمّل طلب التسجيل') : 'إنشاء حساب ولي أمر'; }
   function regFoot() { return session ? logoutLink() : '<p class="auth-help">عندك حساب؟ <a href="#login">سجّل دخولك</a></p>'; }
   function waAsk(text) { return WA + '?text=' + encodeURIComponent(text); }
-  function viewMethod() {
-    return card(head(null, '', regTitle(), 'كيف دفعت اشتراك ابنك؟') +
-      (reg.reason ? '<div class="reject-box"><span>سبب رفض الطلب السابق</span><p>' + esc(reg.reason) + '</p></div>' : '') +
-      '<div class="method-grid">' +
-      '<button type="button" class="method-card" data-method="salla"><b>اشتركت من متجر سرج (سلة)</b><span>عندك رقم طلب من رسالة تأكيد سلة</span></button>' +
-      '<button type="button" class="method-card" data-method="cash"><b>دفعت كاش أو بطاقة في الأكاديمية</b><span>بدون رقم طلب</span></button></div>' +
-      '<a class="btn btn-ghost btn-block" href="' + C.sallaUrl + '" target="_blank" rel="noopener">ما دفعت بعد؟ اشترك من سلة</a>' + regFoot());
-  }
   function viewOrderStep() {
-    return card(head(null, '', regTitle(), 'اكتب رقم طلب سلة، ونتأكد إنه مسجّل عندنا.') +
-      '<form id="order-form" class="form-grid" novalidate><div class="field"><label for="o-order">رقم طلب سلة</label><span class="paste-row"><input id="o-order" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="مثال: 48777" value="' + esc(reg.order || '') + '"><button type="button" class="btn btn-ghost btn-sm" data-paste-order>لصق</button></span><span class="hint">تلقاه في رسالة تأكيد الطلب من سلة، وتقدر تنسخه وتلصقه هنا.</span></div>' +
-      '<div id="o-result" role="alert"></div><button class="btn btn-gold btn-block" id="o-submit">تحقق من الرقم</button></form>' +
-      '<p class="auth-help"><a href="#" data-reg-step="method">← رجوع</a></p>' + regFoot());
+    return card(head(null, '', regTitle(), 'اكتب رقم الطلب اللي وصلك في رسالة الأكاديمية' + (session ? '.' : '، ورقم جوالك.')) +
+      (reg.reason ? '<div class="reject-box"><span>سبب رفض الطلب السابق</span><p>' + esc(reg.reason) + '</p></div>' : '') +
+      '<form id="order-form" class="form-grid" novalidate><div class="field"><label for="o-order">رقم الطلب</label><span class="paste-row"><input id="o-order" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="مثال: 302561636 أو AZM-1001" value="' + esc(reg.order || '') + '"><button type="button" class="btn btn-ghost btn-sm" data-paste-order>لصق</button></span><span class="hint">رقم طلب سلة، أو رقم الإيصال اللي أداه لك المدرب.</span></div>' +
+      (session ? '' : '<div class="field"><label for="o-phone">رقم الجوال <span class="req">يكون اسم المستخدم</span></label><input id="o-phone" type="tel" dir="ltr" autocomplete="tel" placeholder="05XXXXXXXX" value="' + esc(reg.phone || '') + '"><span class="hint">نفس الجوال اللي اديته للمدرب.</span></div>') +
+      '<div id="o-result" role="alert"></div><button class="btn btn-gold btn-block" id="o-submit">متابعة</button></form>' +
+      '<p class="auth-help">ما معاك رقم طلب؟ <a href="' + esc(waAsk('أهلًا، أبغى أسجّل في أكاديمية عزم وما معي رقم طلب.')) + '" target="_blank" rel="noopener">تواصل معنا</a></p>' + regFoot());
+  }
+  function kidBox(i, item) {
+    return '<fieldset class="kid-box"><legend>الابن ' + (i + 1) + ' · اشتراك ' + esc(MONTHS_LABEL[item.months] || '') + '</legend><div class="form-grid two">' +
+      '<div class="field"><label for="k-name-' + i + '">اسم اللاعب كاملًا</label><input id="k-name-' + i + '" data-kid-field></div>' +
+      '<div class="field"><label for="k-birth-' + i + '">تاريخ الميلاد</label><input id="k-birth-' + i + '" type="date" data-kid-field></div>' +
+      '<div class="field full"><label for="k-health-' + i + '">ملاحظات صحية (اختياري)</label><input id="k-health-' + i + '" placeholder="حساسية، ربو، إصابة سابقة…"></div></div></fieldset>';
   }
   function viewDetails() {
-    var salla = reg.method === 'salla';
+    var n = reg.items.length;
     return card(head(null, '', regTitle(), session ? 'باقي بيانات الأبناء.' : 'بعد الإرسال تراجع الأكاديمية طلبك وتفعّل حسابك.') +
       '<form id="details-form" class="form-grid" novalidate>' +
-      (salla ? '<div class="cred"><div><span>رقم طلب سلة</span><b class="num">' + esc(reg.order) + ' ✓</b></div></div>'
-        : '<p class="form-section">طريقة الدفع</p><div class="chips pay-chips"><label><input type="radio" name="pay" value="cash"> كاش</label><label><input type="radio" name="pay" value="card"> بطاقة</label></div>' +
-          '<p class="hint">تأكد إنك دفعت في الأكاديمية. الطلب يتفعّل بعد ما يتأكدون من استلام المبلغ.</p>') +
+      '<div class="cred"><div><span>رقم الطلب</span><b class="num">' + esc(reg.order) + ' ✓</b></div><div><span>رقم الجوال (اسم المستخدم)</span><b class="num">' + esc(reg.phone) + '</b></div></div>' +
       (session ? '' : '<p class="form-section">بياناتك</p>' +
-        '<div class="field"><label for="s-name">الاسم كاملًا</label><input id="s-name" autocomplete="name"></div>' +
-        phoneField('s-phone') + passFields('sp')) +
-      '<p class="form-section">بيانات الأبناء</p>' + kidsFields() +
+        '<div class="field"><label for="s-name">الاسم كاملًا</label><input id="s-name" autocomplete="name"></div>' + passFields('sp')) +
+      '<p class="form-section">بيانات الأبناء</p>' +
+      '<p class="kids-note">طلبك يشمل <b>' + n + (n === 1 ? ' ابن' : ' أبناء') + '</b>. اكتب بيانات كل ابن في مربعه.</p>' +
+      reg.items.map(function (it, i) { return kidBox(i, it); }).join('') +
+      (n > 1 ? '<p class="kids-progress" id="kids-progress"></p>' : '') +
       '<p class="form-error" id="s-error" role="alert"></p>' +
       '<button class="btn btn-gold btn-block" id="s-submit">إرسال طلب التسجيل</button></form>' +
-      '<p class="auth-help"><a href="#" data-reg-step="' + (salla ? 'order' : 'method') + '">← رجوع</a></p>' + regFoot());
+      '<p class="auth-help"><a href="#" data-reg-step="order">← رجوع</a></p>' + regFoot());
   }
   function showReg(step, fromHistory) {
-    if (!fromHistory) navPush({ kind: 'reg', step: step || 'method', reg: { method: reg.method, order: reg.order, reason: reg.reason } });
-    if (step === 'order') { show(viewOrderStep()); bindOrderStep(); }
-    else if (step === 'details') { kidCount = 1; show(viewDetails()); bindDetails(); }
-    else { show(viewMethod()); }
+    if (step === 'details' && !(reg.items && reg.items.length)) step = 'order';
+    if (!fromHistory) navPush({ kind: 'reg', step: step || 'order', reg: { order: reg.order, phone: reg.phone, items: reg.items, reason: reg.reason } });
+    if (step === 'details') { show(viewDetails()); bindDetails(); }
+    else { show(viewOrderStep()); bindOrderStep(); }
   }
   function viewPending(req) {
     var kids = (req.request_players || []).map(function (rp) { return rp.players && rp.players.full_name.split(' ')[0]; }).filter(Boolean).join('، ');
-    var pay = req.salla_order_no ? '<div><span>رقم طلب سلة</span><b class="num">' + esc(req.salla_order_no) + '</b></div>'
+    var pay = req.salla_order_no ? '<div><span>رقم الطلب</span><b class="num">' + esc(req.salla_order_no) + '</b></div>'
       : '<div><span>طريقة الدفع</span><b class="plain">' + esc(PAY_NAMES[req.payment_method] || '—') + '</b></div>';
     return card(head('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', 'var(--yellow)', 'طلبك قيد المراجعة', 'وصل طلبك للأكاديمية، ويتفعّل حسابك أول ما تراجع البيانات.') +
       '<ol class="steps"><li class="done">أرسلت الطلب</li><li class="now">مراجعة الأكاديمية</li><li>تفعيل الحساب</li></ol>' +
@@ -279,9 +288,19 @@
     return card(head(null, '', 'أهلًا ' + esc(profile.full_name.split(' ')[0] || ''), 'حسابك مفعّل كـ<b>' + ROLE_NAMES[profile.role] + '</b>.') +
       '<div class="notice-box reject-box" style="border-color:rgba(76,195,255,.45);background:rgba(76,195,255,.08)"><span style="color:var(--blue)">قريبًا</span><p>لوحة ' + ROLE_NAMES[profile.role] + ' قيد التجهيز، وتظهر هنا أول ما تكتمل.</p></div>' + logoutLink());
   }
+  // مدة الاشتراك من تاريخيه: شهر أو شهرين أو 6 شهور أو سنة
+  function durationLabel(s) {
+    var a = s.start_date.split('-'), b = s.end_date.split('-'), m = (b[0] - a[0]) * 12 + (b[1] - a[1]);
+    return (MONTHS_LABEL[m] || (m + ' شهور')) + (s.plan === 'offer' ? ' · عرض التأسيس' : '');
+  }
   function viewParentHome(players) {
     var list = players.map(function (p) {
-      var subs = (p.subscriptions || []).slice().sort(function (a, b) { return a.end_date < b.end_date ? 1 : -1; }), s = subs[0], g = p.groups;
+      // الاشتراك الحالي لو موجود، وبعده التجديد اللي جاي
+      var t = iso(new Date()), subs = (p.subscriptions || []).slice().sort(function (a, b) { return a.start_date < b.start_date ? -1 : 1; }), g = p.groups;
+      var current = subs.filter(function (x) { return x.start_date <= t && x.end_date >= t; }).pop();
+      var upcoming = subs.filter(function (x) { return x.start_date > t; })[0];
+      var s = current || upcoming || subs[subs.length - 1];
+      var renewal = current && upcoming;
       var top = '<div class="prow-top"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h4>' + esc(p.full_name) + '</h4><p class="muted">' + esc(g ? 'مجموعة ' + g.name : '') + '</p></div>';
       if (p.status === 'pending' || !s) {
         return '<article class="prow">' + top + '<span class="st st-warn">بانتظار المدرب</span></div>' +
@@ -291,11 +310,12 @@
       var st = left < 0 ? '<span class="st st-bad">منتهي</span>' : !started ? '<span class="st st-info">يبدأ ' + fmt(s.start_date) + '</span>' : left <= 7 ? '<span class="st st-warn">باقي ' + left + ' يوم</span>' : '<span class="st st-ok">باقي ' + left + ' يوم</span>';
       var slots = g && g.group_slots, next = left >= 0 ? nextSlot(slots) : '';
       return '<article class="prow">' + top + st + '</div><dl class="sub-details">' +
-        '<div><dt>الاشتراك</dt><dd>' + esc(PLAN_NAMES[s.plan] || '') + '</dd></div>' +
+        '<div><dt>الاشتراك</dt><dd>' + esc(durationLabel(s)) + '</dd></div>' +
         '<div><dt>من</dt><dd>' + fmt(s.start_date) + '</dd></div><div><dt>إلى</dt><dd>' + fmt(s.end_date) + '</dd></div>' +
         (slots && slots.length ? '<div class="wide"><dt>مواعيد الحصص</dt><dd>' + esc(slotsText(slots)) + '</dd></div>' : '') +
         (next ? '<div class="wide"><dt>الحصة الجاية</dt><dd class="next">' + esc(next) + '</dd></div>' : '') +
-        '</dl>' + (left >= 0 && left <= 7 ? '<p class="sub-renew">اشتراكه يخلص قريب. جدّد من سلة أو تواصل معنا.</p>' : left < 0 ? '<p class="sub-renew">انتهى الاشتراك. جدّد من سلة أو تواصل معنا.</p>' : '') + '</article>';
+        (renewal ? '<div class="wide"><dt>التجديد</dt><dd>' + esc(durationLabel(upcoming)) + ' من ' + fmt(upcoming.start_date) + ' إلى ' + fmt(upcoming.end_date) + '</dd></div>' : '') +
+        '</dl>' + (renewal ? '' : left >= 0 && left <= 7 ? '<p class="sub-renew">اشتراكه يخلص قريب. جدّد من سلة أو تواصل معنا.</p>' : left < 0 ? '<p class="sub-renew">انتهى الاشتراك. جدّد من سلة أو تواصل معنا.</p>' : '') + '</article>';
     }).join('');
     var hasSub = players.some(function (p) { return p.status === 'active'; });
     return card(head(null, '', 'أهلًا ' + esc(profile.full_name.split(' ')[0] || ''), 'تفاصيل اشتراك أبنائك ومواعيد الحصص.') +
@@ -348,7 +368,8 @@
   }
   window.AZM_NAV = { push: function (state) { navPush(state); } };
   function applyState(st) {
-    if (st.kind === 'staff' && (profile.role === 'coach' || profile.role === 'support')) return st.view === 'new' ? loadNewPlayers() : loadCoachRequests();
+    if (st.kind === 'coach' && (profile.role === 'coach' || profile.role === 'support')) return openCoach(st.section);
+    if (st.kind === 'staff' && profile.role === 'support') return st.view === 'new' ? openCoach('alerts') : loadCoachRequests();
     if (st.kind === 'super' && profile.role === 'super_admin' && window.AZM_SUPERVISOR) return window.AZM_SUPERVISOR.open({ sb: sb, profile: profile, root: $('app'), tab: st.tab });
     if (st.kind === 'support' && profile.role === 'support') return openSupport(st.area);
     return routeProfile();
@@ -357,7 +378,7 @@
   function restoreState(st) {
     closeModal();
     document.querySelectorAll('dialog[open]').forEach(function (d) { try { d.close(); } catch (x) { /* مقفولة */ } });
-    if (st && st.kind === 'reg') { reg = Object.assign({ method: null, order: null, reason: null }, st.reg); showReg(st.step, true); return; }
+    if (st && st.kind === 'reg') { reg = Object.assign({ order: null, phone: null, items: null, reason: null }, st.reg); showReg(st.step, true); return; }
     if (!session) { if (!st) render(); return; }
     if (!profile || !st) { if (viewing) exitViewAs(true); else routeSignedIn(); return; }
     if (st.as) {
@@ -402,7 +423,7 @@
           return window.AZM_SUPERVISOR.open({ sb: sb, profile: profile, root: $('app') });
         }
         if (profile.status === 'active' && profile.role === 'support' && window.AZM_SUPPORT) return openSupport();
-        if (profile.status === 'active' && profile.role === 'coach') return loadNewPlayers();
+        if (profile.status === 'active' && profile.role === 'coach') return openCoach();
         show(viewStaffHome()); return;
       }
       if (profile.status === 'disabled') { show(card(head(null, '', 'الحساب معطّل', 'تواصل مع الأكاديمية لإعادة تفعيله.') + '<a class="btn btn-wa btn-block" href="' + WA + '" target="_blank" rel="noopener">تواصل معنا</a>' + logoutLink())); return; }
@@ -419,8 +440,8 @@
         if (req && req.status === 'pending') { show(viewPending(req)); return; }
         // الدعم الفني يشوف حالة الحساب بس، وما يرسل طلب تسجيل بدل ولي الأمر
         if (viewing) { show(viewNoRequest(req)); return; }
-        reg = { method: null, order: null, reason: req && req.status === 'rejected' ? req.reject_reason : null };
-        showReg('method', true);
+        reg = { order: null, phone: profile.username, items: null, reason: req && req.status === 'rejected' ? req.reject_reason : null };
+        showReg('order', true);
       });
     });
   }
@@ -445,7 +466,7 @@
       if (h === 'firstuse' && activation) { show(viewFirstUse()); bindFirstUse(); return; }
       routeSignedIn(); return;
     }
-    if (h === 'signup' && MODE === 'parent') { reg = { method: null, order: null, reason: null }; showReg('method', true); }
+    if (h === 'signup' && MODE === 'parent') { reg = { order: null, phone: null, items: null, reason: null }; showReg('order', true); }
     else if (h === 'activate' && MODE === 'staff') { show(viewActivate()); bindActivate(); }
     else if (h === 'firstuse' && activation && MODE === 'staff') { show(viewFirstUse()); bindFirstUse(); }
     else { show(viewLogin()); bindLogin(); }
@@ -471,55 +492,76 @@
 
   function bindOrderStep() {
     var input = $('o-order');
-    // اللصق من رسالة سلة: نترك الأرقام بس
-    input.addEventListener('input', function () { var c = normOrder(input.value); if (c !== input.value) input.value = c; });
+    input.addEventListener('change', function () { input.value = cleanOrder(input.value); });
     document.querySelector('[data-paste-order]').addEventListener('click', function () {
       if (!navigator.clipboard || !navigator.clipboard.readText) { input.focus(); toast('اضغط مطوّلًا على الخانة واختر لصق'); return; }
-      navigator.clipboard.readText().then(function (t) { input.value = normOrder(t); input.focus(); }, function () { input.focus(); toast('اضغط مطوّلًا على الخانة واختر لصق'); });
+      navigator.clipboard.readText().then(function (t) { input.value = cleanOrder(t); input.focus(); }, function () { input.focus(); toast('اضغط مطوّلًا على الخانة واختر لصق'); });
     });
     $('order-form').addEventListener('submit', function (e) {
       e.preventDefault();
-      var order = normOrder(val('o-order')), btn = $('o-submit'), box = $('o-result');
+      var order = cleanOrder(val('o-order')), phone = session ? (profile.phone || profile.username) : normPhone(val('o-phone'));
+      var btn = $('o-submit'), box = $('o-result');
       box.innerHTML = '';
-      if (!/^\d{3,20}$/.test(order)) { $('o-order').focus(); box.innerHTML = '<p class="form-error">' + ORDER_MSG.invalid + '</p>'; return; }
+      function fail(msg, wa) {
+        box.innerHTML = '<div class="reject-box"><span>ما قدرنا نكمل</span><p>' + esc(msg) + '</p></div>' +
+          (wa ? '<a class="btn btn-wa btn-block" style="margin-top:10px" target="_blank" rel="noopener" href="' + esc(waAsk(wa)) + '">تواصل معنا بالواتساب</a>' : '');
+      }
+      if (!/^(\d{3,20}|AZM-\d{4,9})$/.test(order)) { input.focus(); return fail(ORDER_MSG.invalid); }
+      if (!validPhone(phone)) { if ($('o-phone')) $('o-phone').focus(); return fail('رقم الجوال يبدأ بـ 05 ويتكون من 10 أرقام.'); }
       busy(btn, true, 'نتحقق…');
-      sb.rpc('check_salla_order', { p_order: order }).then(function (r) {
-        busy(btn, false);
-        if (r.error) { box.innerHTML = '<p class="form-error">' + esc(friendly(r.error)) + '</p>'; return; }
-        if (r.data === 'ok') { reg.order = order; showReg('details'); return; }
-        reg.order = order;
-        box.innerHTML = '<div class="reject-box"><span>ما قدرنا نكمل بالرقم ' + esc(order) + '</span><p>' + esc(ORDER_MSG[r.data] || friendly(r.data)) + '</p></div>' +
-          (r.data === 'too_many' ? '' : '<a class="btn btn-wa btn-block" style="margin-top:10px" target="_blank" rel="noopener" href="' + esc(waAsk('أهلًا، أبغى أسجّل في أكاديمية عزم برقم طلب سلة ' + order + ' والمنصة تقول ' + (r.data === 'used' ? 'إنه مستخدم.' : 'إنه غير مسجّل.'))) + '">تواصل معنا بالواتساب</a>');
+      sb.rpc('check_order', { p_order: order, p_phone: phone }).then(function (r) {
+        if (r.error) { busy(btn, false); return fail(friendly(r.error)); }
+        var status = r.data && r.data.status;
+        if (status !== 'ok') {
+          busy(btn, false); reg.order = order; reg.phone = phone;
+          return fail(ORDER_MSG[status] || friendly(status), status === 'too_many' ? null : 'أهلًا، أبغى أسجّل في أكاديمية عزم برقم الطلب ' + order + ' وجوالي ' + phone + '، والمنصة تقول: ' + (ORDER_MSG[status] || ''));
+        }
+        var next = function () { reg.order = r.data.order_no; reg.phone = phone; reg.items = r.data.items; showReg('details'); };
+        if (session) return next();
+        // الجوال هو اسم المستخدم، فنتأكد إنه مش مسجّل قبل
+        sb.rpc('username_available', { p_username: phone }).then(function (u) {
+          busy(btn, false);
+          if (u.data === false) return fail('رقم الجوال ده عنده حساب. سجّل دخولك بيه وكمّل طلبك من جوه حسابك.');
+          next();
+        });
       });
     });
   }
 
   function bindDetails() {
-    var passOk = session ? null : watchPassword('sp'), phoneOk = session ? null : watchPhone($('s-phone'));
-    bindAddKid();
+    var passOk = session ? null : watchPassword('sp'), n = reg.items.length;
+    function progress() {
+      var p = $('kids-progress'); if (!p) return;
+      var left = 0; for (var i = 0; i < n; i++) if (!val('k-name-' + i) || !val('k-birth-' + i)) left++;
+      p.textContent = left ? (left === 1 ? 'باقي ابن واحد تكتب بياناته.' : 'باقي ' + left + ' أبناء تكتب بياناتهم.') : '✓ كل الأبناء جاهزين.';
+      p.classList.toggle('done', !left);
+    }
+    document.querySelectorAll('[data-kid-field]').forEach(function (f) { f.addEventListener('input', progress); });
+    progress();
     $('details-form').addEventListener('submit', function (e) {
       e.preventDefault();
       setError('s-error');
-      var method = reg.method === 'salla' ? 'salla' : ((document.querySelector('input[name="pay"]:checked') || {}).value || '');
-      if (!method) return setError('s-error', 'اختر طريقة الدفع: كاش أو بطاقة.');
-      var name, phone, pass;
+      var name, pass;
       if (!session) {
-        name = val('s-name'); phone = normPhone(val('s-phone')); pass = $('sp1').value;
+        name = val('s-name'); pass = $('sp1').value;
         if (name.length < 3) { $('s-name').focus(); return setError('s-error', 'اكتب اسمك كاملًا.'); }
-        if (!validPhone(phone)) { $('s-phone').focus(); return setError('s-error', 'رقم الجوال يبدأ بـ 05 ويتكون من 10 أرقام.'); }
-        if (!phoneOk()) { $('s-phone').focus(); return setError('s-error', 'الرقم هذا عنده حساب، أو لسه ما خلصنا التحقق منه.'); }
         if (!passOk()) { $('sp1').focus(); return setError('s-error', 'كلمة المرور لا تحقق الشروط أو غير متطابقة.'); }
       }
-      var k = readKids(); if (k.error) { $(k.focus).focus(); return setError('s-error', k.error); }
-
+      var kids = [];
+      for (var i = 0; i < n; i++) {
+        var kn = val('k-name-' + i), kb = val('k-birth-' + i), kh = val('k-health-' + i);
+        if (kn.length < 2 || !kb) { $(kn.length < 2 ? 'k-name-' + i : 'k-birth-' + i).focus(); return setError('s-error', 'اكتب اسم وتاريخ ميلاد الابن ' + (i + 1) + '.'); }
+        kids.push({ full_name: kn, birth_date: kb, health_notes: kh || null });
+      }
       var btn = $('s-submit'), created = false; busy(btn, true, 'جاري الإرسال…');
+      var phone = reg.phone;
       var start = session ? Promise.resolve() : sb.auth.signUp({ email: emailOf(phone), password: pass, options: { data: { username: phone, full_name: name, phone: phone } } }).then(function (r) {
         if (r.error) throw r.error;
         if (!r.data.session) throw new Error('no session');
         session = r.data.session; created = true;
       });
       start.then(function () {
-        return submitRequest(method, reg.order, k.kids);
+        return submitRequest(reg.order, kids);
       }).then(function (status) {
         if (status === 'ok' || status === 'request_exists') { location.hash = ''; routeSignedIn().then(function () { toast('وصل طلبك للأكاديمية'); }); return; }
         if (created) { location.hash = ''; routeSignedIn().then(function () { toast('انعمل حسابك، لكن الطلب ما وصل: ' + (ORDER_MSG[status] || '')); }); return; }
@@ -534,11 +576,10 @@
   }
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-method], [data-reg-step]');
+    var t = e.target.closest('[data-reg-step]');
     if (!t) return;
     e.preventDefault();
-    if (t.dataset.method) { reg.method = t.dataset.method; reg.order = null; showReg(reg.method === 'salla' ? 'order' : 'details'); }
-    else showReg(t.dataset.regStep);
+    showReg(t.dataset.regStep);
   });
 
   function normalizeActivationCode(code) {
@@ -628,17 +669,24 @@
   }
   function stamp(ts) { var d = new Date(ts); return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' · ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 
+  // لوحة المدرب في coach.js، والدعم الفني يقدر يفتحها كمان
+  function openCoach(section) {
+    if (!window.AZM_COACH) { show(viewStaffHome()); return Promise.resolve(); }
+    staffView = 'new';
+    return window.AZM_COACH.open({ sb: sb, profile: profile, root: $('app'), ui: UI, section: section });
+  }
   function openSupport(area) {
     return window.AZM_SUPPORT.open({ sb: sb, profile: profile, root: $('app'), toast: toast, area: area,
       requests: function () { navPush({ kind: 'staff', view: 'requests' }); return loadCoachRequests(); },
-      newPlayers: function () { navPush({ kind: 'staff', view: 'new' }); return loadNewPlayers(); },
+      newPlayers: function () { navPush({ kind: 'coach', section: 'alerts' }); return openCoach('alerts'); },
+      coach: function (section) { navPush({ kind: 'coach', section: section }); return openCoach(section); },
       viewAs: viewAs });
   }
 
   // الدعم الفني يراجع الطلبات ويفعّل الحساب، والمدرب يحدد مجموعة كل لاعب ومدة اشتراكه
   var staffView = 'requests';
   function staffShell(title, desc, body) {
-    var support = profile.role === 'support', nr = coach.requests.length, nn = coach.newPlayers.length;
+    var support = profile.role === 'support', nr = coach.requests.length, nn = 0;
     var icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>';
     var icon2 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M17 8v6M14 11h6"/></svg>';
     function item(v, ic, label, n) { return '<a href="#" data-staff-view="' + v + '"' + (staffView === v ? ' class="on" aria-current="page"' : '') + '>' + ic + '<span>' + label + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>'; }
@@ -649,23 +697,6 @@
       '<div class="prow-actions"><button class="btn btn-ghost btn-sm" type="button" data-refresh>تحديث</button><button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' +
       '<h2 class="page-title">' + title + '</h2><p class="muted" style="margin-bottom:14px">' + desc + '</p>' + body + '</main></div>';
   }
-  function loadGroups() {
-    return sb.from('groups').select('id, name, coach_id, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name').then(function (r) {
-      if (r.error) throw r.error;
-      // المدرب يختار من مجموعاته، والدعم الفني من كل المجموعات
-      coach.groups = r.data.filter(function (g) { return profile.role === 'support' || g.coach_id === profile.id; });
-    });
-  }
-  function fetchNewPlayers() {
-    return sb.from('players').select('id, full_name, birth_date, health_notes, created_at, parent:profiles!players_parent_id_fkey(full_name, username, phone, status), request_players(registration_requests(status, payment_method, salla_order_no, reviewed_at))')
-      .eq('status', 'pending').is('group_id', null).order('created_at').then(function (r) {
-        if (r.error) throw r.error;
-        coach.newPlayers = r.data.filter(function (p) {
-          return p.parent && p.parent.status === 'active' && (p.request_players || []).some(function (rp) { return rp.registration_requests && rp.registration_requests.status === 'approved'; });
-        });
-      });
-  }
-
   function loadCoachRequests() {
     staffView = 'requests';
     loadingView();
@@ -674,27 +705,17 @@
       'request_players(player_id, players(id, full_name, birth_date, health_notes, status, group_id))';
     return Promise.all([
       sb.from('registration_requests').select(sel).eq('status', 'pending').order('created_at'),
-      sb.from('registration_requests').select(sel).neq('status', 'pending').order('reviewed_at', { ascending: false }).limit(10),
-      loadGroups(), fetchNewPlayers()
+      sb.from('registration_requests').select(sel).neq('status', 'pending').order('reviewed_at', { ascending: false }).limit(10)
     ]).then(function (r) {
       for (var i = 0; i < 2; i++) if (r[i].error) throw r[i].error;
       coach.requests = r[0].data; coach.history = r[1].data;
       var cards = coach.requests.map(requestCard).join('') || '<p class="empty">ما فيه طلبات جديدة. 👌</p>';
       var hist = coach.history.map(requestCard).join('');
-      show(staffShell('طلبات التسجيل', 'طلبات سلة رقمها موجود في قائمة أرقام سلة. طلبات الكاش أو البطاقة تأكد من استلام المبلغ قبل التفعيل. بعد التفعيل يظهر الأبناء عند المدرب في «المشتركين الجدد».',
+      show(staffShell('طلبات التسجيل', 'كل طلب هنا المدرب أضافه وسجّل مبلغه، وولي الأمر سجّل بنفس رقم الطلب والجوال. بعد التفعيل يظهر الأبناء في تنبيهات المدرب علشان يختار المجموعة.',
         '<div class="plist">' + cards + '</div>' + (hist ? '<h4 class="report-sub" style="margin-top:22px">آخر الطلبات اللي اتخذت فيها قرار</h4><div class="plist">' + hist + '</div>' : '')));
     });
   }
-  function loadNewPlayers() {
-    staffView = 'new';
-    loadingView();
-    return Promise.all([loadGroups(), fetchNewPlayers()]).then(function () {
-      var cards = coach.newPlayers.map(newPlayerCard).join('') || '<p class="empty">ما فيه مشتركين جدد ينتظرون. 👌</p>';
-      show(staffShell('المشتركين الجدد', 'حسابات فعّلها الدعم الفني. حدد لكل لاعب مجموعته ونوع اشتراكه وبدايته ونهايته، وبعدها تظهر التفاصيل والمواعيد في حساب ولي الأمر.',
-        (coach.groups.length ? '' : '<div class="reject-box"><span>ما فيه مجموعات مربوطة بحسابك</span><p>تواصل مع الدعم الفني يربطك بمجموعة.</p></div>') + '<div class="plist">' + cards + '</div>'));
-    });
-  }
-  function refreshStaff() { return staffView === 'new' ? loadNewPlayers() : loadCoachRequests(); }
+  function refreshStaff() { return loadCoachRequests(); }
 
   function ageText(birth) { var a = ageOf(birth); return a == null ? '' : 'العمر <span class="num">' + a + '</span> ' + (a >= 3 && a <= 10 ? 'سنوات' : 'سنة'); }
   function requestCard(r) {
@@ -709,28 +730,14 @@
       : '<p class="muted">' + (r.status === 'approved' ? '✓ تم التفعيل' : '✗ رُفض: ' + esc(r.reject_reason)) + (r.reviewed_at ? ' · ' + stamp(r.reviewed_at) : '') + '</p>';
     return '<article class="req' + (r.status !== 'pending' ? ' done' : '') + '"><div class="prow-top"><span class="avatar">' + esc((g.full_name || '؟').charAt(0)) + '</span><div><h4>' + esc(g.full_name || '') + '</h4><p class="muted"><span class="num">' + esc(g.phone || g.username || '') + '</span></p></div><span class="st ' + k[1] + '">' + k[0] + '</span></div>' +
       '<ul class="req-kids">' + kids + '</ul>' +
-      (r.salla_order_no ? '<div class="req-order"><span>رقم طلب سلة</span><b class="num">' + esc(r.salla_order_no) + '</b><span class="st st-ok">موجود في قائمة سلة</span>'
-        : '<div class="req-order"><span>طريقة الدفع</span><b>' + esc(PAY_NAMES[r.payment_method] || '—') + '</b><span class="st st-warn">تأكد من استلام المبلغ</span>') + '<span class="muted req-at">' + stamp(r.created_at) + '</span></div>' + foot + '</article>';
+      (r.salla_order_no ? '<div class="req-order"><span>رقم الطلب</span><b class="num">' + esc(r.salla_order_no) + '</b><span class="st st-info">' + esc(PAY_NAMES[r.payment_method] || '') + '</span><span class="st st-ok">' + (r.request_players || []).length + ((r.request_players || []).length === 1 ? ' ابن' : ' أبناء') + ' مطابق للطلب</span>'
+        : '<div class="req-order"><span>طريقة الدفع</span><b>' + esc(PAY_NAMES[r.payment_method] || '—') + '</b>') + '<span class="muted req-at">' + stamp(r.created_at) + '</span></div>' + foot + '</article>';
   }
   function findRequest(id) { return coach.requests.filter(function (r) { return r.id === id; })[0]; }
-  function playerRequest(p) {
-    var rs = (p.request_players || []).map(function (rp) { return rp.registration_requests; }).filter(function (x) { return x && x.status === 'approved'; });
-    return rs[0] || {};
-  }
-  function newPlayerCard(p) {
-    var g = p.parent || {}, rq = playerRequest(p), sg = coach.groups.filter(function (x) { return x.id === suggestGroup(p.birth_date); })[0];
-    return '<article class="req"><div class="prow-top"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h4>' + esc(p.full_name) + '</h4><p class="muted">' + ageText(p.birth_date) + (sg ? ' · المقترح: ' + esc(sg.name) : '') + '</p></div><span class="st st-warn">بدون اشتراك</span></div>' +
-      '<ul class="req-kids"><li><b>ولي الأمر</b><span>' + esc(g.full_name || '') + ' · <span class="num">' + esc(g.phone || g.username || '') + '</span></span></li>' +
-      '<li><b>الدفع</b><span>' + (rq.salla_order_no ? 'سلة · طلب رقم <span class="num">' + esc(rq.salla_order_no) + '</span>' : esc(PAY_NAMES[rq.payment_method] || '—')) + (rq.reviewed_at ? ' · فُعّل ' + stamp(rq.reviewed_at) : '') + '</span></li>' +
-      (p.health_notes ? '<li><b>ملاحظة صحية</b><span>' + esc(p.health_notes) + '</span></li>' : '') + '</ul>' +
-      '<div class="prow-actions"><button class="btn btn-gold btn-sm" type="button" data-assign="' + p.id + '"' + (coach.groups.length ? '' : ' disabled') + '>تحديد الاشتراك</button>' +
-      (g.phone ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + esc(waLink(g.phone, 'أهلًا ' + (g.full_name || ''))) + '">واتساب</a>' : '') + '</div></article>';
-  }
-
   function activateModal(r) {
     var g = r.parent || {}, names = (r.request_players || []).map(function (rp) { return rp.players && rp.players.full_name; }).filter(Boolean).join(' و');
-    var m = modal('<h3>تفعيل حساب ' + esc(g.full_name || '') + '</h3><p class="muted">' + (r.salla_order_no ? 'رقم طلب سلة <b class="num">' + esc(r.salla_order_no) + '</b> موجود في القائمة.' : 'تأكدت من استلام المبلغ (' + esc(PAY_NAMES[r.payment_method] || '') + ')؟') +
-      ' بعد التفعيل يدخل ولي الأمر حسابه، ويظهر ' + esc(names) + ' عند المدرب في «المشتركين الجدد» ليحدد المجموعة ومدة الاشتراك.</p>' +
+    var m = modal('<h3>تفعيل حساب ' + esc(g.full_name || '') + '</h3><p class="muted">طلب <b class="num">' + esc(r.salla_order_no || '') + '</b> (' + esc(PAY_NAMES[r.payment_method] || '') + ') المدرب أضافه وسجّل مبلغه.' +
+      ' بعد التفعيل يدخل ولي الأمر حسابه، ويظهر ' + esc(names) + ' في تنبيهات المدرب علشان يختار المجموعة، والاشتراك يبدأ بالتواريخ المسجّلة.</p>' +
       '<p class="form-error" id="ac-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" id="ac-save">تفعيل الحساب</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
     m.querySelector('#ac-save').addEventListener('click', function () {
       var btn = this; busy(btn, true, 'جاري التفعيل…');
@@ -740,38 +747,7 @@
         loadCoachRequests().then(function () {
           waModal('تم تفعيل الحساب', 'أرسل لولي الأمر إن حسابه صار جاهز.', g.phone,
             'أهلًا ' + (g.full_name || '') + '،\nتم تفعيل حسابك في أكاديمية عزم.\nادخل البوابة ' + (validPhone(g.username || '') ? 'برقم جوالك ' : 'باسم المستخدم ') + (g.username || '') + ': ' + PORTAL_URL +
-            '\nالمدرب يحدد مجموعة ' + names + ' ومواعيد الحصص، وتظهر لك في حسابك.');
-        });
-      });
-    });
-  }
-  function assignModal(p) {
-    var today = iso(new Date()), sel = suggestGroup(p.birth_date);
-    var m = modal('<h3>اشتراك ' + esc(p.full_name) + '</h3><p class="muted">' + ageText(p.birth_date) + '</p>' +
-      '<div class="form-grid two" style="margin-top:12px"><div class="field"><label for="as-g">المجموعة</label><select id="as-g">' + coach.groups.map(function (g) { return '<option value="' + g.id + '"' + (g.id === sel ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select><span class="auto" id="as-slots"></span></div>' +
-      '<div class="field"><label for="as-p">نوع الاشتراك</label><select id="as-p"><option value="offer">عرض التأسيس</option><option value="monthly">شهري</option></select></div>' +
-      '<div class="field"><label for="as-start">بداية الاشتراك</label><input id="as-start" type="date" value="' + today + '"></div>' +
-      '<div class="field"><label for="as-end">نهاية الاشتراك</label><input id="as-end" type="date" value="' + addMonth(today) + '"><span class="auto">تتحسب تلقائيًا بعد شهر، وتقدر تعدلها.</span></div></div>' +
-      '<p class="form-error" id="as-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" id="as-save">حفظ الاشتراك</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
-    var gs = m.querySelector('#as-g'), s = m.querySelector('#as-start'), e = m.querySelector('#as-end');
-    function group() { return coach.groups.filter(function (g) { return g.id === gs.value; })[0] || {}; }
-    function showSlots() { m.querySelector('#as-slots').textContent = slotsText(group().group_slots) || 'ما فيه مواعيد مسجلة لهذي المجموعة.'; }
-    gs.addEventListener('change', showSlots); showSlots();
-    s.addEventListener('change', function () { if (s.value) e.value = addMonth(s.value); });
-    m.querySelector('#as-save').addEventListener('click', function () {
-      var btn = this, err = m.querySelector('#as-error'), plan = m.querySelector('#as-p').value;
-      if (!s.value || !e.value || e.value < s.value) { err.textContent = 'تأكد من تاريخ البداية والنهاية.'; return; }
-      busy(btn, true, 'جاري الحفظ…');
-      sb.rpc('start_subscription', { p_player: p.id, p_group: gs.value, p_plan: plan, p_start: s.value, p_end: e.value }).then(function (res) {
-        if (res.error) { busy(btn, false); console.error(res.error); err.textContent = /not your group/.test(res.error.message) ? 'هذي المجموعة مش مربوطة بحسابك.' : /not waiting/.test(res.error.message) ? 'اللاعب هذا اتحدد اشتراكه قبل. حدّث القائمة.' : friendly(res.error); return; }
-        var g = p.parent || {}, gr = group(), sl = slotsText(gr.group_slots);
-        closeModal();
-        loadNewPlayers().then(function () {
-          waModal('تم حفظ الاشتراك', 'أرسل لولي الأمر تفاصيل الاشتراك والمواعيد.', g.phone,
-            'أهلًا ' + (g.full_name || '') + '،\nتم تسجيل ' + p.full_name + ' في مجموعة ' + (gr.name || '') + ' بأكاديمية عزم.' +
-            '\nالاشتراك (' + PLAN_NAMES[plan] + ') من ' + fmt(s.value) + ' إلى ' + fmt(e.value) + '.' +
-            (sl ? '\nمواعيد الحصص: ' + sl + '.' : '') + '\nالمكان: ' + VENUE + ' ' + MAP_URL +
-            '\nتفاصيل الاشتراك في حسابك: ' + PORTAL_URL);
+            '\nالمدرب هيحدد مجموعة ' + names + '، ومواعيد الحصص هتظهر لك في حسابك.');
         });
       });
     });
@@ -799,14 +775,17 @@
     });
   }
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-activate], [data-assign], [data-reject], [data-refresh], [data-support-home], [data-staff-view]');
+    var t = e.target.closest('[data-activate], [data-reject], [data-refresh], [data-support-home], [data-staff-view]');
     if (!t) return;
     if (t.hasAttribute('data-support-home')) {
       if (profile && profile.role === 'support' && window.AZM_SUPPORT) { navPush({ kind: 'support', area: 'overview' }); openSupport(); }
     }
-    else if (t.dataset.staffView) { e.preventDefault(); navPush({ kind: 'staff', view: t.dataset.staffView }); if (t.dataset.staffView === 'new') loadNewPlayers(); else loadCoachRequests(); }
+    else if (t.dataset.staffView) {
+      e.preventDefault();
+      if (t.dataset.staffView === 'new') { navPush({ kind: 'coach', section: 'alerts' }); openCoach('alerts'); }
+      else { navPush({ kind: 'staff', view: t.dataset.staffView }); loadCoachRequests(); }
+    }
     else if (t.dataset.activate) activateModal(findRequest(t.dataset.activate));
-    else if (t.dataset.assign) assignModal(coach.newPlayers.filter(function (p) { return p.id === t.dataset.assign; })[0]);
     else if (t.dataset.reject) rejectModal(findRequest(t.dataset.reject));
     else refreshStaff();
   });
@@ -819,9 +798,18 @@
     e.preventDefault();
     if (t.hasAttribute('data-retry')) { routeSignedIn(); return; }
     if (viewing) { exitViewAs(); return; }
+    // الشاشة المحفوظة تخص الحساب اللي خرج، فما ترجعش لحد تاني يدخل من نفس الجهاز
+    try { history.replaceState(null, ''); } catch (x) { /* المتصفح رفض */ }
     sb.auth.signOut().then(function () { session = null; profile = null; location.hash = 'login'; render(); });
   });
   window.addEventListener('hashchange', render);
+
+  // أدوات مشتركة للوحات اللي في ملفات منفصلة (coach.js)
+  var UI = {
+    esc: esc, toast: toast, busy: busy, friendly: friendly, modal: modal, closeModal: closeModal, waModal: waModal, waLink: waLink,
+    iso: iso, fmt: fmt, ageOf: ageOf, slotsText: slotsText, t12: t12, validPhone: validPhone, normPhone: normPhone, toDigits: toDigits,
+    navPush: function (st) { navPush(st); }, LOGO: LOGO, ROLE_NAMES: ROLE_NAMES, PORTAL_URL: PORTAL_URL, VENUE: VENUE, MAP_URL: MAP_URL
+  };
 
   sb.auth.getSession().then(function (r) { session = r.data.session; render(); });
   sb.auth.onAuthStateChange(function (event, s) { if (event === 'SIGNED_OUT') { session = null; profile = null; } else if (s) session = s; });
