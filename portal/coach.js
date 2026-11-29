@@ -11,8 +11,15 @@
     ['alerts', 'التنبيهات', '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'],
     ['new', 'المشتركين الجدد', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M18 8v6M15 11h6"/>'],
     ['players', 'المشتركين', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.6.1 4.6 1.8 5.3 4.5"/>'],
+    ['attendance', 'الحضور', '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8.5 14.5l2.5 2.5 4.5-5"/>'],
+    ['reports', 'التقارير الشهرية', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
+    ['news', 'الإعلانات', '<path d="M3 11v3a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
     ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>']
   ];
+  const SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
+  const ATT = { present: ['حاضر', 'ok'], absent: ['غايب', 'bad'], excused: ['بعذر', 'warn'] };
+  const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const numFmt = new Intl.NumberFormat('ar-SA-u-nu-latn', { maximumFractionDigits: 2 });
   const money = n => numFmt.format(Number(n) || 0) + ' ريال';
   const SIGNUP_URL = 'https://azm.sorog.net/portal/#signup';
@@ -30,10 +37,35 @@
     const U = ui;
     const esc = U.esc;
     const isSupport = profile.role === 'support';
-    const st = { section: SECTIONS.some(s => s[0] === section) ? section : 'home', data: null, filter: 'all', search: '', group: '', pstate: '' };
+    const st = { section: SECTIONS.some(s => s[0] === section) ? section : 'home', data: null, filter: 'all', search: '', group: '', pstate: '', att: null, month: null };
 
     const today = () => U.iso(new Date());
-    function addMonths(s, m) { const p = s.split('-'); const d = new Date(+p[0], +p[1] - 1, +p[2]); d.setMonth(d.getMonth() + Number(m)); return U.iso(d); }
+    const toDate = s => { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); };
+    const dowOf = s => toDate(s).getDay();
+    const monthStart = s => s.slice(0, 7) + '-01';
+    function shiftMonth(m, n) { const p = m.split('-'); return U.iso(new Date(+p[0], +p[1] - 1 + n, 1)); }
+    function monthName(m) { const p = m.split('-'); return AR_MONTHS[+p[1] - 1] + ' ' + p[0]; }
+    function dayName(s) { return DAYS[dowOf(s)] + ' ' + U.fmt(s); }
+    // أيام التمرين (الأسبوع فيه 3 حصص): من مواعيد المجموعة، أو من كل مجموعات المدرب لو المجموعة لسه ما اتحددتش
+    function trainDays(groupId) {
+      const gs = st.data ? (groupId ? st.data.allGroups.filter(g => g.id === groupId) : st.data.groups) : [];
+      return [...new Set(gs.flatMap(g => (g.group_slots || []).map(s => s.weekday)))];
+    }
+    function sessionsBetween(start, end, days) {
+      const out = []; const d = toDate(start), e = toDate(end);
+      for (; d <= e && out.length < 400; d.setDate(d.getDate() + 1)) if (days.includes(d.getDay())) out.push(U.iso(d));
+      return out;
+    }
+    // نفس حساب قاعدة البيانات: نفس التاريخ بعد عدد الشهور (ولو اليوم مش موجود ياخد آخر الشهر)
+    function addMonths(s, m) { const p = s.split('-'); const y = +p[0], mo = +p[1] - 1 + Number(m), last = new Date(y, mo + 1, 0).getDate(); return U.iso(new Date(y, mo, Math.min(+p[2], last))); }
+    // الشهر = 12 حصة: النهاية يوم الحصة رقم 12 × عدد الشهور من البداية، على أيام التمرين (نفس حساب قاعدة البيانات)
+    const SESSIONS_PER_MONTH = 12;
+    function subEnd(s, m, days) {
+      days = days || trainDays();
+      if (days.length) { const list = sessionsBetween(s, U.iso(new Date(toDate(s).getTime() + (m * 35 + 7) * 864e5)), days); if (list.length >= m * SESSIONS_PER_MONTH) return list[m * SESSIONS_PER_MONTH - 1]; }
+      const p = addMonths(s, m).split('-'); return U.iso(new Date(+p[0], +p[1] - 1, +p[2] - 1));
+    }
+    function fullDate(s) { return dayName(s) + ' ' + s.slice(0, 4); }
     function dayAfter(s) { const p = s.split('-'); const d = new Date(+p[0], +p[1] - 1, +p[2] + 1); return U.iso(d); }
     function ageText(birth) { const a = U.ageOf(birth); return a == null ? '' : 'العمر ' + a + (a >= 3 && a <= 10 ? ' سنوات' : ' سنة'); }
     function badge(text, kind) { return '<span class="st st-' + kind + '">' + esc(text) + '</span>'; }
@@ -41,12 +73,16 @@
 
     /* ---------- البيانات ---------- */
     async function loadData() {
-      const [groups, orders, players] = await Promise.all([
+      const since = shiftMonth(monthStart(today()), -3);
+      const [groups, orders, players, sessions, reports, news] = await Promise.all([
         sb.from('groups').select('id, name, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id)').order('created_at', { ascending: false }),
-        sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name')
+        sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
+        sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status)').gte('date', since).order('date', { ascending: false }),
+        sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
+        sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60)
       ]);
-      for (const r of [groups, orders, players]) if (r.error) throw r.error;
+      for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
       const t = today();
       const mine = groups.data.filter(g => isSupport || g.coach_id === profile.id);
       const playerMap = new Map(players.data.map(p => [p.id, p]));
@@ -62,7 +98,13 @@
       const items = [];
       for (const o of orders.data) for (const i of o.order_items || []) items.push(Object.assign(i, { order: o }));
       orders.data.forEach(o => (o.order_items || []).sort((a, b) => a.position - b.position));
-      return { groups: mine, allGroups: groups.data, orders: orders.data, players: players.data, playerMap, items };
+      const mineIds = new Set(mine.map(g => g.id));
+      const mySessions = sessions.data.filter(s => mineIds.has(s.group_id))
+        .sort((a, b) => b.date.localeCompare(a.date) || b.start_time.localeCompare(a.start_time));
+      const myPlayers = players.data.filter(p => p.status === 'active' && mineIds.has(p.group_id));
+      const myNews = news.data.filter(n => isSupport || !n.group_id || mineIds.has(n.group_id));
+      return { groups: mine, allGroups: groups.data, orders: orders.data, players: players.data, playerMap, items,
+        sessions: mySessions, reports: reports.data, news: myNews, myPlayers };
     }
 
     function orderState(o) {
@@ -169,8 +211,9 @@
         '<div class="kpi" style="--c:var(--blue)"><b>' + d.orders.filter(o => o.status === 'available').length + '</b><span>طلب مستني تسجيل ولي الأمر</span></div></div>' +
         '<div class="prow-actions" style="margin-bottom:18px"><button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك جديد</button><button type="button" class="btn btn-ghost" data-coach-section="alerts">كل التنبيهات</button></div>' +
         '<section class="c-block"><h3>حصص النهارده</h3>' + (sessions.length ? '<ul class="c-sessions">' + sessions.map(({ g, s }) =>
-          '<li><b>' + esc(g.name) + '</b><span>' + U.t12(s.start_time) + ' إلى ' + U.t12(s.end_time) + '</span><span class="muted">' + d.players.filter(p => p.group_id === g.id && (p.state === 'active' || p.state === 'soon')).length + ' لاعب</span></li>').join('') + '</ul>'
-          : '<p class="empty">مفيش حصص النهارده.</p>') + '</section>' +
+          '<li><b>' + esc(g.name) + '</b><span>' + U.t12(s.start_time) + ' إلى ' + U.t12(s.end_time) + '</span><span class="muted">' + d.players.filter(p => p.group_id === g.id && (p.state === 'active' || p.state === 'soon')).length + ' لاعب</span>' +
+          '<button type="button" class="btn btn-gold btn-sm" data-coach-att="' + g.id + '|' + t + '|' + s.start_time + '">' + (sessionOf(g.id, t, s.start_time) ? 'تعديل الحضور' : 'تسجيل الحضور') + '</button></li>').join('') + '</ul>'
+          : '<p class="empty">مفيش حصص النهارده.</p>') + '</section>' + reportBanner(d) +
         '<section class="c-block"><h3>أهم التنبيهات</h3>' + alertList(list, 3) + '</section>';
     }
     function viewAlerts(d) {
@@ -233,7 +276,190 @@
           '</tbody><tfoot><tr><td colspan="5">الإجمالي</td><td class="num">' + money(total) + '</td></tr></tfoot></table></div>' : '<p class="empty">مفيش دفعات لسه.</p>');
     }
 
-    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, payments: viewPayments };
+    /* ---------- الحضور ---------- */
+    function sessionOf(gid, date, start) { return st.data.sessions.find(s => s.group_id === gid && s.date === date && s.start_time === start); }
+    function attInit(gid, date, start) {
+      const d = st.data; date = date || today();
+      let g = gid && d.groups.find(x => x.id === gid);
+      if (!g) g = d.groups.find(x => (x.group_slots || []).some(s => s.weekday === dowOf(date))) || d.groups[0];
+      st.att = { group: g ? g.id : '', date, slot: start || null, marks: null };
+    }
+    function attContext() {
+      const d = st.data, a = st.att, g = d.groups.find(x => x.id === a.group);
+      const slots = (g ? g.group_slots || [] : []).filter(s => s.weekday === dowOf(a.date)).sort((x, y) => x.start_time.localeCompare(y.start_time));
+      const slot = slots.find(s => s.start_time === a.slot) || slots[0];
+      const session = slot && sessionOf(a.group, a.date, slot.start_time);
+      const roster = d.myPlayers.filter(p => p.group_id === a.group);
+      for (const r of (session && session.attendance) || []) if (!roster.some(p => p.id === r.player_id) && d.playerMap.get(r.player_id)) roster.push(d.playerMap.get(r.player_id));
+      if (!a.marks) { a.marks = {}; ((session && session.attendance) || []).forEach(r => { a.marks[r.player_id] = r.status; }); }
+      return { g, slots, slot, session, roster };
+    }
+    function attCounts(roster) {
+      const m = st.att.marks, c = { present: 0, absent: 0, excused: 0 };
+      roster.forEach(p => { if (m[p.id]) c[m[p.id]]++; });
+      const left = roster.length - c.present - c.absent - c.excused;
+      return 'حاضر ' + c.present + ' · غايب ' + c.absent + ' · بعذر ' + c.excused + (left ? ' · <b>باقي ' + left + '</b>' : ' · ✓ الكل اتسجّل');
+    }
+    function viewAttendance(d) {
+      if (!st.att) attInit();
+      const a = st.att, { g, slots, slot, session, roster } = attContext(), future = a.date > today();
+      let body = '<form class="c-filters" data-att-pick><select name="group" aria-label="المجموعة">' + d.groups.map(x => '<option value="' + x.id + '"' + (x.id === a.group ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select>' +
+        '<input type="date" name="date" aria-label="تاريخ الحصة" value="' + a.date + '"></form>';
+      if (!g) return '<h2 class="page-title">الحضور</h2><p class="empty">مفيش مجموعات مربوطة بحسابك.</p>';
+      if (slots.length > 1) body += '<div class="chips" style="margin-bottom:12px">' + slots.map(s => '<button type="button" data-att-slot="' + s.start_time + '"' + (s === slot ? ' class="on"' : '') + '>' + U.t12(s.start_time) + '</button>').join('') + '</div>';
+      if (!slot) {
+        body += '<p class="empty">مفيش حصة لمجموعة ' + esc(g.name) + ' يوم ' + DAYS[dowOf(a.date)] + '.<br>مواعيدها: ' + esc(U.slotsText(g.group_slots)) + '</p>';
+      } else {
+        body += '<section class="c-card"><div class="c-head"><h3>' + esc(g.name) + ' · ' + esc(dayName(a.date)) + ' · ' + U.t12(slot.start_time) + '</h3>' +
+          (session ? session.is_cancelled ? badge('الحصة ملغية', 'bad') : badge('الحضور متسجّل', 'ok') : badge('لسه ما اتسجّلش', 'off')) + '</div>';
+        if (session && session.is_cancelled) {
+          body += '<p class="muted">الحصة دي اتلغت، ومش بتتحسب في نسبة حضور اللاعبين.</p><div class="prow-actions"><button type="button" class="btn btn-gold btn-sm" data-att-save="restore">إرجاع الحصة</button></div>';
+        } else if (!roster.length) {
+          body += '<p class="empty">مفيش لاعبين نشطين في المجموعة دي.</p>';
+        } else {
+          body += '<p class="muted" data-att-counts>' + attCounts(roster) + '</p>' +
+            (future ? '<p class="hint">الحصة لسه ما جاتش. تقدر تلغيها من دلوقتي، والحضور يتسجّل يوم الحصة.</p>' : '') +
+            '<ul class="att-list">' + roster.map(p => '<li data-att-row="' + p.id + '"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><b>' + esc(p.full_name) + '</b><div class="att-pick" role="group" aria-label="حضور ' + esc(p.full_name) + '">' +
+              Object.entries(ATT).map(([k, [l, c]]) => '<button type="button" class="att-' + c + (a.marks[p.id] === k ? ' on' : '') + '" aria-pressed="' + (a.marks[p.id] === k) + '" data-att-mark="' + p.id + ':' + k + '"' + (future ? ' disabled' : '') + '>' + l + '</button>').join('') + '</div></li>').join('') + '</ul>' +
+            '<div class="prow-actions">' + (future ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-att-all>الكل حاضر</button><button type="button" class="btn btn-gold btn-sm" data-att-save="save">حفظ الحضور</button>') +
+            '<button type="button" class="btn btn-danger btn-sm" data-att-save="cancel">إلغاء الحصة</button></div>';
+        }
+        body += '</section>';
+      }
+      const recent = d.sessions.slice(0, 10);
+      body += '<section class="c-block"><h3>آخر الحصص</h3>' + (recent.length ? '<ul class="c-items">' + recent.map(s => {
+        const gr = d.allGroups.find(x => x.id === s.group_id) || {}, at = s.attendance || [];
+        return '<li><b>' + esc(gr.name || '') + '</b><span>' + esc(dayName(s.date)) + ' · ' + U.t12(s.start_time) + ' · ' + (s.is_cancelled ? 'ملغية' : 'حضر ' + at.filter(x => x.status === 'present').length + ' من ' + at.length) + '</span>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-coach-att="' + s.group_id + '|' + s.date + '|' + s.start_time + '">فتح</button></li>';
+      }).join('') + '</ul>' : '<p class="empty">لسه مفيش حصص متسجّلة.</p>') + '</section>';
+      return '<h2 class="page-title">الحضور</h2><p class="muted" style="margin-bottom:12px">اختار المجموعة واليوم، وعلّم كل لاعب. ولي الأمر يشوف حضور ابنه من حسابه.</p>' + body;
+    }
+    async function saveAttendance(btn, mode) {
+      const a = st.att, { g, slot, roster } = attContext();
+      if (mode === 'save') {
+        const missing = roster.filter(p => !a.marks[p.id]).length;
+        if (missing) { U.toast('باقي ' + missing + (missing === 1 ? ' لاعب' : ' لاعبين') + ' ما اتحددش حضورهم'); return; }
+      }
+      if (mode === 'cancel' && !window.confirm('تلغي حصة ' + g.name + ' يوم ' + dayName(a.date) + '؟')) return;
+      U.busy(btn, true, 'جاري الحفظ…');
+      const s = await sb.from('sessions').upsert({ group_id: g.id, date: a.date, start_time: slot.start_time, end_time: slot.end_time, is_cancelled: mode === 'cancel' }, { onConflict: 'group_id,date,start_time' }).select('id').single();
+      if (s.error) { U.busy(btn, false); console.error(s.error); U.toast(U.friendly(s.error)); return; }
+      if (mode === 'save') {
+        const rows = roster.map(p => ({ session_id: s.data.id, player_id: p.id, status: a.marks[p.id], recorded_by: profile.id }));
+        const r = await sb.from('attendance').upsert(rows, { onConflict: 'session_id,player_id' });
+        if (r.error) { U.busy(btn, false); console.error(r.error); U.toast(U.friendly(r.error)); return; }
+      }
+      U.toast(mode === 'save' ? 'اتحفظ الحضور' : mode === 'cancel' ? 'اتلغت الحصة' : 'رجعت الحصة');
+      a.marks = null; await reload(true);
+    }
+
+    /* ---------- التقارير الشهرية ---------- */
+    function monthAtt(d, pid, month) {
+      const end = shiftMonth(month, 1), c = { present: 0, absent: 0, excused: 0, total: 0 };
+      for (const s of d.sessions) {
+        if (s.is_cancelled || s.date < month || s.date >= end) continue;
+        const r = (s.attendance || []).find(x => x.player_id === pid);
+        if (r) { c[r.status]++; c.total++; }
+      }
+      return c;
+    }
+    function attLine(c) { return c.total ? 'حضر ' + c.present + ' من ' + c.total + ' حصة' + (c.excused ? ' (بعذر ' + c.excused + ')' : '') : 'مفيش حضور متسجّل'; }
+    function reportOf(d, pid, month) { return d.reports.find(r => r.player_id === pid && r.month === month); }
+    function reportBanner(d) {
+      const t = today(), m = monthStart(t);
+      if (+t.slice(8) < 25) return '';
+      const missing = d.myPlayers.filter(p => (reportOf(d, p.id, m) || {}).status !== 'published').length;
+      if (!missing) return '';
+      return '<div class="c-banner"><b>باقي ' + missing + (missing === 1 ? ' تقرير' : ' تقارير') + ' لشهر ' + monthName(m) + '</b><span>الشهر قرّب يخلص، اكتب تقارير اللاعبين وانشرها لأولياء الأمور.</span>' +
+        (st.section !== 'reports' ? '<button type="button" class="btn btn-gold btn-sm" data-coach-section="reports">اكتب التقارير</button>' : '') + '</div>';
+    }
+    function viewReports(d) {
+      if (!st.month) st.month = monthStart(today());
+      const m = st.month, cur = monthStart(today());
+      const months = [shiftMonth(cur, -2), shiftMonth(cur, -1), cur];
+      const rows = d.myPlayers.map(p => ({ p, r: reportOf(d, p.id, m), att: monthAtt(d, p.id, m) }));
+      const pub = rows.filter(x => x.r && x.r.status === 'published').length;
+      return '<h2 class="page-title">التقارير الشهرية</h2>' + (m === cur ? reportBanner(d) : '') +
+        '<div class="chips" style="margin-bottom:12px">' + months.map(x => '<button type="button" data-coach-month="' + x + '"' + (x === m ? ' class="on"' : '') + '>' + monthName(x) + '</button>').join('') + '</div>' +
+        '<p class="muted" style="margin-bottom:12px">اتنشر ' + pub + ' من ' + rows.length + '. ولي الأمر يشوف التقرير المنشور بس، والمسودة محدش يشوفها غيرك.</p>' +
+        (rows.length ? '<div class="c-list">' + rows.map(({ p, r, att }) => {
+          const [l, k] = !r ? ['لسه ما اتكتبش', 'off'] : r.status === 'published' ? ['منشور', 'ok'] : ['مسودة', 'warn'];
+          const g = d.allGroups.find(x => x.id === p.group_id) || {};
+          return '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) + '</h3><p class="muted">' + esc(g.name || '') + ' · ' + esc(attLine(att)) + '</p></div>' + badge(l, k) + '</div>' +
+            (r && r.status === 'published' ? '<p class="muted">' + (r.notified_at ? '✓ اتبعت لولي الأمر' : 'لسه ما اتبعتش لولي الأمر') + '</p>' : '') +
+            '<div class="prow-actions"><button type="button" class="btn ' + (r ? 'btn-ghost' : 'btn-gold') + ' btn-sm" data-coach-report="' + p.id + '">' + (r ? 'تعديل التقرير' : 'كتابة التقرير') + '</button>' +
+            (r && r.status === 'published' ? '<button type="button" class="btn btn-wa btn-sm" data-coach-report-wa="' + r.id + '">إرسال لولي الأمر</button>' : '') + '</div></article>';
+        }).join('') + '</div>' : '<p class="empty">مفيش لاعبين نشطين في مجموعاتك.</p>');
+    }
+    function reportText(p, r) {
+      const parent = p.parent || {}, first = p.full_name.split(' ')[0];
+      const avg = SCORES.reduce((s, [k]) => s + (r[k] || 0), 0) / SCORES.length;
+      return 'أهلًا ' + (parent.full_name || '') + '،\nتقرير ' + first + ' لشهر ' + monthName(r.month) + ' من أكاديمية عزم جاهز 🌟\n' +
+        'التقييم العام: ' + numFmt.format(Math.round(avg * 10) / 10) + ' من 5\n' + (r.strength ? 'نقطة قوة: ' + r.strength + '\n' : '') + (r.next_goal ? 'هدف الشهر الجاي: ' + r.next_goal + '\n' : '') +
+        '\nالتقرير كامل بالدرجات والحضور في حسابك: ' + U.PORTAL_URL;
+    }
+    function reportWaModal(r) {
+      const p = st.data.playerMap.get(r.player_id); if (!p) return;
+      const phone = p.parent?.phone || p.parent?.username, msg = reportText(p, r), link = wa(phone, msg);
+      const m = U.modal('<h3>إرسال التقرير لولي الأمر</h3><p class="muted">رسالة تنبيه بالتقرير، والتفاصيل كاملة في حساب ولي الأمر.</p><div class="wa-preview">' + esc(msg) + '</div>' +
+        '<div class="actions">' + (link ? '<a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="' + esc(link) + '" data-report-sent>أرسل عبر واتساب</a>' : '<p class="muted">لا يوجد جوال مسجّل لولي الأمر.</p>') +
+        '<button class="btn btn-ghost btn-block" type="button" data-close>تم</button></div>');
+      const a = m.querySelector('[data-report-sent]');
+      if (a) a.addEventListener('click', () => {
+        sb.from('monthly_reports').update({ notified_at: new Date().toISOString() }).eq('id', r.id).then(res => { if (!res.error) { r.notified_at = new Date().toISOString(); if (st.section === 'reports') render(); } });
+      });
+    }
+    function reportModal(p) {
+      const d = st.data, month = st.month || monthStart(today()), r = reportOf(d, p.id, month) || {};
+      const prev = d.reports.filter(x => x.player_id === p.id && x.month < month && x.status === 'published').sort((a, b) => b.month.localeCompare(a.month))[0];
+      const area = (name, label, ph) => '<div class="field"><label for="r-' + name + '">' + label + '</label><textarea id="r-' + name + '" maxlength="600" placeholder="' + ph + '">' + esc(r[name] || '') + '</textarea></div>';
+      const m = U.modal('<h3>تقرير ' + esc(p.full_name) + '</h3><p class="muted">' + monthName(month) + ' · ' + esc(attLine(monthAtt(d, p.id, month))) + '</p>' +
+        '<p class="form-section" style="margin-top:12px">الدرجات من 1 إلى 5</p><div class="score-list">' + SCORES.map(([k, l]) =>
+          '<div class="score-row" data-score="' + k + '"><span>' + l + (prev && prev[k] ? ' <small class="muted">(الشهر اللي فات ' + prev[k] + ')</small>' : '') + '</span><div class="score-pick" role="group" aria-label="' + l + '">' +
+          [1, 2, 3, 4, 5].map(v => '<button type="button" data-v="' + v + '"' + (r[k] === v ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + v + '</button>').join('') + '</div></div>').join('') + '</div>' +
+        '<p class="form-section" style="margin-top:12px">ملاحظات المدرب</p><div class="form-grid">' +
+        area('strength', 'نقطة قوة', 'مثال: سرعته في استلام الكرة') + area('to_improve', 'محتاج يتحسن فيه', 'مثال: التمرير بالقدم الشمال') + area('next_goal', 'هدف الشهر الجاي', 'مثال: يسدد 5 من 10 على المرمى') + '</div>' +
+        '<p class="form-error" id="r-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-r-save="published">' + (r.status === 'published' ? 'حفظ التعديلات' : 'نشر لولي الأمر') + '</button>' +
+        '<button class="btn btn-ghost btn-block" type="button" data-r-save="draft">' + (r.status === 'published' ? 'إخفاء ورجوعه مسودة' : 'حفظ كمسودة') + '</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      m.querySelector('.modal-box').classList.add('c-wide');
+      m.querySelectorAll('.score-pick').forEach(box => box.addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      }));
+      m.querySelectorAll('[data-r-save]').forEach(btn => btn.addEventListener('click', async function () {
+        const status = this.dataset.rSave, err = m.querySelector('#r-error'); err.textContent = '';
+        const row = { player_id: p.id, month, status, coach_id: profile.id };
+        SCORES.forEach(([k]) => { const on = m.querySelector('[data-score="' + k + '"] button.on'); row[k] = on ? Number(on.dataset.v) : null; });
+        ['strength', 'to_improve', 'next_goal'].forEach(k => { row[k] = m.querySelector('#r-' + k).value.trim() || null; });
+        if (status === 'published') {
+          const miss = SCORES.filter(([k]) => row[k] == null).map(x => x[1]);
+          if (miss.length) { err.textContent = 'اختار درجة لـ: ' + miss.join('، ') + ' قبل النشر.'; return; }
+        }
+        U.busy(this, true, 'جاري الحفظ…');
+        const res = await sb.from('monthly_reports').upsert(row, { onConflict: 'player_id,month' }).select().single();
+        U.busy(this, false);
+        if (res.error) { console.error(res.error); err.textContent = U.friendly(res.error); return; }
+        U.closeModal(); await reload(true);
+        if (status === 'published' && r.status !== 'published') reportWaModal(res.data);
+        else U.toast(status === 'published' ? 'اتحفظ التقرير' : 'اتحفظ كمسودة');
+      }));
+    }
+
+    /* ---------- الإعلانات ---------- */
+    function viewNews(d) {
+      const gName = id => id ? 'مجموعة ' + ((d.allGroups.find(g => g.id === id) || {}).name || '') : 'كل الأكاديمية';
+      return '<h2 class="page-title">الإعلانات</h2><p class="muted" style="margin-bottom:12px">الإعلان يظهر في حساب كل ولي أمر في المجموعة اللي تختارها.</p>' +
+        '<form class="c-card" data-coach-news-form><div class="form-grid"><div class="field"><label for="n-title">العنوان</label><input id="n-title" name="title" maxlength="120" required placeholder="مثال: تغيير موعد حصة الخميس"></div>' +
+        '<div class="field"><label for="n-body">التفاصيل</label><textarea id="n-body" name="body" maxlength="1500" required></textarea></div>' +
+        '<div class="field"><label for="n-group">لمين؟</label><select id="n-group" name="group"><option value="">كل الأكاديمية</option>' + d.groups.map(g => '<option value="' + g.id + '">مجموعة ' + esc(g.name) + '</option>').join('') + '</select></div></div>' +
+        '<p class="form-error" id="n-error" role="alert"></p><div class="prow-actions"><button class="btn btn-gold btn-sm">نشر الإعلان</button></div></form>' +
+        '<section class="c-block"><h3>الإعلانات المنشورة</h3>' + (d.news.length ? '<div class="c-list">' + d.news.map(n =>
+          '<article class="c-card"><div class="c-head"><h3>' + esc(n.title) + '</h3>' + badge(gName(n.group_id), n.group_id ? 'info' : 'ok') + '</div><p class="c-body">' + esc(n.body) + '</p>' +
+          '<p class="muted">' + U.fmt(n.created_at.slice(0, 10)) + '</p>' + (isSupport || n.created_by === profile.id ? '<div class="prow-actions"><button type="button" class="btn btn-danger btn-sm" data-coach-news-del="' + n.id + '">حذف</button></div>' : '') + '</article>').join('') + '</div>'
+          : '<p class="empty">لسه مفيش إعلانات.</p>') + '</section>';
+    }
+
+    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, payments: viewPayments };
     function render() {
       root.innerHTML = shell(views[st.section](st.data));
       window.scrollTo(0, 0);
@@ -251,7 +477,8 @@
         '<div class="form-grid two"><div class="field"><label>مدة الاشتراك</label><select name="months">' + [1, 2, 6, 12].map(m => '<option value="' + m + '"' + (m === months ? ' selected' : '') + '>' + MONTHS_LABEL[m] + '</option>').join('') + '</select></div>' +
         '<div class="field"><label>قيمة الاشتراك (ريال)</label><input name="amount" type="number" min="0" max="100000" step="1" inputmode="numeric" value="' + (item && item.amount != null ? Number(item.amount) : '') + '" placeholder="مثال: 299"></div>' +
         '<div class="field"><label>البداية</label><input name="start" type="date" value="' + start + '"></div>' +
-        '<div class="field"><label>النهاية</label><input name="end" type="text" readonly value="' + U.fmt(addMonths(start, months)) + '"><span class="auto">تتحسب من المدة.</span></div></div>' +
+        '<div class="field"><label>النهاية</label><input name="end" type="text" readonly value="' + U.fmt(subEnd(start, months)) + '"><span class="auto">يوم آخر حصة، يتحسب تلقائيًا (12 حصة في الشهر).</span></div></div>' +
+        '<p class="c-sess" data-sess aria-live="polite"></p>' +
         '<label class="c-check"><input type="checkbox" name="offer"' + (item && item.is_offer ? ' checked' : '') + '> عرض التأسيس</label></div>';
     }
     function readItem(box) {
@@ -259,8 +486,22 @@
       const amountRaw = box.querySelector('[name=amount]').value.trim();
       return { months, start, amount: amountRaw === '' ? NaN : Number(U.toDigits(amountRaw)), offer: box.querySelector('[name=offer]').checked };
     }
-    function wireItem(box) {
-      const upd = () => { const v = readItem(box); if (v.start) box.querySelector('[name=end]').value = U.fmt(addMonths(v.start, v.months)); };
+    // البداية من التقويم، والنهاية تتحسب تلقائيًا، وتحتهم أول حصة وعدد الحصص في الفترة حسب أيام التمرين
+    function wireItem(box, groupId) {
+      const days = trainDays(groupId);
+      const upd = () => {
+        const v = readItem(box); if (!v.start) return;
+        const end = subEnd(v.start, v.months, days), info = box.querySelector('[data-sess]');
+        box.querySelector('[name=end]').value = U.fmt(end);
+        if (!info) return;
+        info.innerHTML = 'من <b>' + esc(fullDate(v.start)) + '</b> إلى <b>' + esc(fullDate(end)) + '</b>';
+        if (!days.length) return;
+        const list = sessionsBetween(v.start, end, days), first = list[0];
+        info.innerHTML += '<br>أول حصة: <b>' + esc(dayName(first)) + '</b> · آخر حصة: <b>' + esc(dayName(list[list.length - 1])) + '</b> · <b>' + list.length + ' حصة</b>' +
+          (first !== v.start ? '<br><span class="muted">البداية مش يوم تمرين.</span> <button type="button" class="btn btn-ghost btn-sm" data-sess-snap="' + first + '">ابدأ من أول حصة</button>' : '');
+      };
+      box.addEventListener('click', e => { const b = e.target.closest('[data-sess-snap]'); if (b) { box.querySelector('[name=start]').value = b.dataset.sessSnap; upd(); } });
+      upd();
       box.querySelector('[name=months]').addEventListener('change', upd);
       box.querySelector('[name=start]').addEventListener('change', upd);
     }
@@ -386,7 +627,7 @@
         itemFields('edit', 0, { start_date: start, months: 1, amount: null }) + '<p class="form-error" id="c-error" role="alert"></p>' +
         '<div class="actions"><button class="btn btn-gold btn-block" type="button" id="c-save">تسجيل التجديد</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
       m.querySelector('.c-item-head').remove();
-      const box = m.querySelector('.c-item'); wireItem(box);
+      const box = m.querySelector('.c-item'); wireItem(box, p.group_id);
       m.querySelectorAll('[data-method-pick]').forEach(b => b.addEventListener('click', () => {
         method = b.dataset.methodPick; m.querySelectorAll('[data-method-pick]').forEach(x => x.classList.toggle('on', x === b));
         m.querySelector('#c-order-field').hidden = method !== 'salla';
@@ -402,18 +643,46 @@
         U.closeModal(); await reload(true);
         const phone = p.parent?.phone || p.parent?.username;
         U.waModal('اتسجّل التجديد', 'ابعت لولي الأمر تأكيد التجديد.', phone,
-          'أهلًا ' + (p.parent?.full_name || '') + '،\nتم تجديد اشتراك ' + p.full_name + ' في أكاديمية عزم (' + MONTHS_LABEL[v.months] + ') من ' + U.fmt(v.start) + ' إلى ' + U.fmt(addMonths(v.start, v.months)) + '.\nرقم الطلب: ' + res.data.order_no + '\nشكرًا لثقتك 🌟');
+          'أهلًا ' + (p.parent?.full_name || '') + '،\nتم تجديد اشتراك ' + p.full_name + ' في أكاديمية عزم (' + MONTHS_LABEL[v.months] + ') من ' + U.fmt(v.start) + ' إلى ' + U.fmt(subEnd(v.start, v.months)) + '.\nرقم الطلب: ' + res.data.order_no + '\nشكرًا لثقتك 🌟');
       });
     }
 
     /* ---------- الأحداث ---------- */
     function go(section) { if (section !== st.section) U.navPush({ kind: 'coach', section }); st.section = section; render(); }
     root.onclick = async e => {
-      const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew]');
-      if (!t) return;
+      const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
+        '[data-coach-att], [data-att-slot], [data-att-mark], [data-att-all], [data-att-save], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del]');
+      if (!t || t.disabled) return;
       e.preventDefault();
       const d = st.data;
-      if (t.dataset.coachSection) go(t.dataset.coachSection);
+      if (t.dataset.attMark) {
+        // تعليم الحضور يتحدّث في مكانه من غير ما الصفحة ترجع لفوق
+        const [pid, status] = t.dataset.attMark.split(':');
+        st.att.marks[pid] = status;
+        t.parentNode.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); });
+        const c = root.querySelector('[data-att-counts]'); if (c) c.innerHTML = attCounts(attContext().roster);
+        return;
+      }
+      if (t.hasAttribute('data-att-all')) {
+        const { roster } = attContext();
+        roster.forEach(p => { st.att.marks[p.id] = 'present'; });
+        root.querySelectorAll('[data-att-mark]').forEach(b => { const on = b.dataset.attMark.endsWith(':present'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+        const c = root.querySelector('[data-att-counts]'); if (c) c.innerHTML = attCounts(roster);
+        return;
+      }
+      if (t.dataset.coachAtt) { const [g, date, start] = t.dataset.coachAtt.split('|'); attInit(g, date, start); if (st.section === 'attendance') render(); else go('attendance'); }
+      else if (t.dataset.attSlot) { st.att.slot = t.dataset.attSlot; st.att.marks = null; render(); }
+      else if (t.dataset.attSave) saveAttendance(t, t.dataset.attSave);
+      else if (t.dataset.coachMonth) { st.month = t.dataset.coachMonth; render(); }
+      else if (t.dataset.coachReport) { const p = d.playerMap.get(t.dataset.coachReport); if (p) reportModal(p); }
+      else if (t.dataset.coachReportWa) { const r = d.reports.find(x => x.id === t.dataset.coachReportWa); if (r) reportWaModal(r); }
+      else if (t.dataset.coachNewsDel) {
+        if (!window.confirm('تحذف الإعلان ده؟ هيختفي من حسابات أولياء الأمور.')) return;
+        const res = await sb.from('announcements').delete().eq('id', t.dataset.coachNewsDel);
+        if (res.error) { U.toast('تعذّر الحذف'); return; }
+        U.toast('اتحذف الإعلان'); reload(true);
+      }
+      else if (t.dataset.coachSection) go(t.dataset.coachSection);
       else if (t.hasAttribute('data-coach-refresh')) reload();
       else if (t.hasAttribute('data-coach-add')) addModal();
       else if (t.dataset.coachFix) { const [i, j] = t.dataset.coachFix.split('-').map(Number); fixes[i]?.actions[j]?.run?.(); }
@@ -428,7 +697,28 @@
         U.toast('اتحذف الطلب'); reload(true);
       }
     };
-    root.onsubmit = e => {
+    root.onchange = e => {
+      const f = e.target.closest('[data-att-pick]');
+      if (!f) return;
+      if (!f.date.value) return;
+      st.att = { group: f.group.value, date: f.date.value, slot: null, marks: null };
+      render();
+    };
+    root.onsubmit = async e => {
+      if (e.target.closest('[data-att-pick]')) { e.preventDefault(); return; }
+      const news = e.target.closest('[data-coach-news-form]');
+      if (news) {
+        e.preventDefault();
+        const el = news.elements, title = el.title.value.trim(), body = el.body.value.trim(), err = news.querySelector('#n-error'), btn = news.querySelector('button');
+        err.textContent = '';
+        if (!title || !body) { err.textContent = 'اكتب العنوان والتفاصيل.'; return; }
+        U.busy(btn, true, 'جاري النشر…');
+        const res = await sb.from('announcements').insert({ title, body, group_id: el.group.value || null, created_by: profile.id });
+        U.busy(btn, false);
+        if (res.error) { console.error(res.error); err.textContent = U.friendly(res.error); return; }
+        U.toast('اتنشر الإعلان'); reload(true);
+        return;
+      }
       const f = e.target.closest('[data-coach-players-filter]');
       if (!f) return;
       e.preventDefault();

@@ -193,8 +193,10 @@
     });
     return order.map(function (k) { return byTime[k].join(' و') + ' ' + k; }).join('، و');
   }
-  function nextSlot(slots) {
+  // الحصة الجاية: من دلوقتي، أو من أول يوم في الاشتراك لو لسه ما بدأش
+  function nextSlot(slots, from) {
     var now = new Date(), best = null;
+    if (from) { var f = from.split('-'), fd = new Date(+f[0], +f[1] - 1, +f[2]); if (fd > now) now = fd; }
     (slots || []).forEach(function (x) {
       var p = String(x.start_time).split(':'), d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), +p[0], +p[1]);
       d.setDate(d.getDate() + ((x.weekday - now.getDay() + 7) % 7));
@@ -202,8 +204,10 @@
       if (!best || d < best.at) best = { at: d, slot: x };
     });
     if (!best) return '';
-    var days = Math.round((new Date(best.at.getFullYear(), best.at.getMonth(), best.at.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
-    return (days === 0 ? 'اليوم' : days === 1 ? 'بكرة' : DAYS[best.slot.weekday]) + ' ' + t12(best.slot.start_time);
+    var real = new Date(), at = new Date(best.at.getFullYear(), best.at.getMonth(), best.at.getDate());
+    var days = Math.round((at - new Date(real.getFullYear(), real.getMonth(), real.getDate())) / 864e5);
+    // التاريخ يظهر مع اليوم لما الحصة بعد بكرة، علشان ولي الأمر يعرف بالظبط إمتى (السبت 5 ديسمبر)
+    return (days === 0 ? 'اليوم' : days === 1 ? 'بكرة' : DAYS[best.slot.weekday] + ' ' + fmt(iso(at))) + ' ' + t12(best.slot.start_time);
   }
 
   /* ---------- الشاشات ---------- */
@@ -289,33 +293,59 @@
       '<div class="notice-box reject-box" style="border-color:rgba(76,195,255,.45);background:rgba(76,195,255,.08)"><span style="color:var(--blue)">قريبًا</span><p>لوحة ' + ROLE_NAMES[profile.role] + ' قيد التجهيز، وتظهر هنا أول ما تكتمل.</p></div>' + logoutLink());
   }
   // مدة الاشتراك من تاريخيه: شهر أو شهرين أو 6 شهور أو سنة
-  function durationLabel(s) {
-    var a = s.start_date.split('-'), b = s.end_date.split('-'), m = (b[0] - a[0]) * 12 + (b[1] - a[1]);
-    return (MONTHS_LABEL[m] || (m + ' شهور')) + (s.plan === 'offer' ? ' · عرض التأسيس' : '');
+  // مدة الاشتراك بعدد الحصص: الشهر = 12 حصة على أيام تمرين المجموعة (شهر · 12 حصة)
+  // ولو مفيش مواعيد للمجموعة نحسبها من التاريخين زي الأول
+  function durationLabel(s, slots) {
+    var plan = s.plan === 'offer' ? ' · عرض التأسيس' : '';
+    var days = (slots || []).map(function (x) { return x.weekday; }), a = s.start_date.split('-'), e = s.end_date.split('-');
+    if (days.length) {
+      var n = 0, d = new Date(+a[0], +a[1] - 1, +a[2]), end = new Date(+e[0], +e[1] - 1, +e[2]);
+      for (; d <= end && n < 1000; d.setDate(d.getDate() + 1)) if (days.indexOf(d.getDay()) >= 0) n++;
+      var mm = Math.round(n / 12);
+      if (MONTHS_LABEL[mm]) return MONTHS_LABEL[mm] + ' · ' + n + ' حصة' + plan;
+    }
+    var after = iso(new Date(+e[0], +e[1] - 1, +e[2] + 1)).split('-');
+    var b = +after[2] === +a[2] ? after : e, m = (b[0] - a[0]) * 12 + (b[1] - a[1]);
+    return (MONTHS_LABEL[m] || (m + ' شهور')) + plan;
   }
-  function viewParentHome(players) {
+
+  // حالة اشتراك الابن: الحالي لو موجود، وبعده التجديد اللي جاي
+  function subParts(p) {
+    var t = iso(new Date()), subs = (p.subscriptions || []).slice().sort(function (a, b) { return a.start_date < b.start_date ? -1 : 1; }), g = p.groups;
+    var current = subs.filter(function (x) { return x.start_date <= t && x.end_date >= t; }).pop();
+    var upcoming = subs.filter(function (x) { return x.start_date > t; })[0];
+    var s = current || upcoming || subs[subs.length - 1];
+    var renewal = current && upcoming;
+    if (p.status === 'pending' || !s) return { pending: true, badge: '<span class="st st-warn">بانتظار المدرب</span>' };
+    var left = daysLeft(s.end_date), started = daysLeft(s.start_date) <= 0;
+    var badge = left < 0 ? '<span class="st st-bad">منتهي</span>' : !started ? '<span class="st st-info">يبدأ ' + fmt(s.start_date) + '</span>' : left <= 7 ? '<span class="st st-warn">باقي ' + left + ' يوم</span>' : '<span class="st st-ok">باقي ' + left + ' يوم</span>';
+    var slots = g && g.group_slots, next = left >= 0 ? nextSlot(slots, s.start_date) : '';
+    var dl = '<dl class="sub-details">' +
+      '<div><dt>الاشتراك</dt><dd>' + esc(durationLabel(s, slots)) + '</dd></div>' +
+      '<div><dt>من</dt><dd>' + fmt(s.start_date) + '</dd></div><div><dt>إلى</dt><dd>' + fmt(s.end_date) + '</dd></div>' +
+      (slots && slots.length ? '<div class="wide"><dt>مواعيد الحصص</dt><dd>' + esc(slotsText(slots)) + '</dd></div>' : '') +
+      (next ? '<div class="wide"><dt>الحصة الجاية</dt><dd class="next">' + esc(next) + '</dd></div>' : '') +
+      (renewal ? '<div class="wide"><dt>التجديد</dt><dd>' + esc(durationLabel(upcoming, slots)) + ' من ' + fmt(upcoming.start_date) + ' إلى ' + fmt(upcoming.end_date) + '</dd></div>' : '') + '</dl>';
+    var note = renewal ? '' : left >= 0 && left <= 7 ? '<p class="sub-renew">اشتراكه يخلص قريب. جدّد من سلة أو تواصل معنا.</p>' : left < 0 ? '<p class="sub-renew">انتهى الاشتراك. جدّد من سلة أو تواصل معنا.</p>' : '';
+    return { pending: false, badge: badge, dl: dl, note: note, active: left >= 0 };
+  }
+  // «تقرير جديد»: آخر تقرير منشور ولي الأمر ما فتحش صفحة ابنه من بعده (محفوظ في الجهاز بس)
+  function seenKey(id) { return 'azm-report-seen-' + id; }
+  function newReport(p, reports) {
+    var mine = (reports || []).filter(function (r) { return r.player_id === p.id; }).sort(function (a, b) { return a.month < b.month ? 1 : -1; })[0];
+    if (!mine) return false;
+    try { return localStorage.getItem(seenKey(p.id)) !== mine.id; } catch (e) { return false; }
+  }
+  function viewParentHome(players, reports) {
     var list = players.map(function (p) {
-      // الاشتراك الحالي لو موجود، وبعده التجديد اللي جاي
-      var t = iso(new Date()), subs = (p.subscriptions || []).slice().sort(function (a, b) { return a.start_date < b.start_date ? -1 : 1; }), g = p.groups;
-      var current = subs.filter(function (x) { return x.start_date <= t && x.end_date >= t; }).pop();
-      var upcoming = subs.filter(function (x) { return x.start_date > t; })[0];
-      var s = current || upcoming || subs[subs.length - 1];
-      var renewal = current && upcoming;
-      var top = '<div class="prow-top"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h4>' + esc(p.full_name) + '</h4><p class="muted">' + esc(g ? 'مجموعة ' + g.name : '') + '</p></div>';
-      if (p.status === 'pending' || !s) {
-        return '<article class="prow">' + top + '<span class="st st-warn">بانتظار المدرب</span></div>' +
+      var g = p.groups, sp = subParts(p), fresh = !sp.pending && newReport(p, reports);
+      var top = '<div class="prow-top"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h4>' + esc(p.full_name) + (fresh ? ' <span class="st st-info new-report">تقرير جديد</span>' : '') + '</h4><p class="muted">' + esc(g ? 'مجموعة ' + g.name : '') + '</p></div>';
+      if (sp.pending) {
+        return '<article class="prow">' + top + sp.badge + '</div>' +
           '<p class="muted sub-wait">المدرب يحدد مجموعة ' + esc(p.full_name.split(' ')[0]) + ' ومدة اشتراكه ومواعيد الحصص، وتظهر هنا أول ما يخلص.</p></article>';
       }
-      var left = daysLeft(s.end_date), started = daysLeft(s.start_date) <= 0;
-      var st = left < 0 ? '<span class="st st-bad">منتهي</span>' : !started ? '<span class="st st-info">يبدأ ' + fmt(s.start_date) + '</span>' : left <= 7 ? '<span class="st st-warn">باقي ' + left + ' يوم</span>' : '<span class="st st-ok">باقي ' + left + ' يوم</span>';
-      var slots = g && g.group_slots, next = left >= 0 ? nextSlot(slots) : '';
-      return '<article class="prow">' + top + st + '</div><dl class="sub-details">' +
-        '<div><dt>الاشتراك</dt><dd>' + esc(durationLabel(s)) + '</dd></div>' +
-        '<div><dt>من</dt><dd>' + fmt(s.start_date) + '</dd></div><div><dt>إلى</dt><dd>' + fmt(s.end_date) + '</dd></div>' +
-        (slots && slots.length ? '<div class="wide"><dt>مواعيد الحصص</dt><dd>' + esc(slotsText(slots)) + '</dd></div>' : '') +
-        (next ? '<div class="wide"><dt>الحصة الجاية</dt><dd class="next">' + esc(next) + '</dd></div>' : '') +
-        (renewal ? '<div class="wide"><dt>التجديد</dt><dd>' + esc(durationLabel(upcoming)) + ' من ' + fmt(upcoming.start_date) + ' إلى ' + fmt(upcoming.end_date) + '</dd></div>' : '') +
-        '</dl>' + (renewal ? '' : left >= 0 && left <= 7 ? '<p class="sub-renew">اشتراكه يخلص قريب. جدّد من سلة أو تواصل معنا.</p>' : left < 0 ? '<p class="sub-renew">انتهى الاشتراك. جدّد من سلة أو تواصل معنا.</p>' : '') + '</article>';
+      return '<article class="prow">' + top + sp.badge + '</div>' + sp.dl + sp.note +
+        '<button type="button" class="btn btn-ghost btn-block kid-open" data-kid-open="' + p.id + '">الحضور والتقارير والإعلانات ←</button></article>';
     }).join('');
     var hasSub = players.some(function (p) { return p.status === 'active'; });
     return card(head(null, '', 'أهلًا ' + esc(profile.full_name.split(' ')[0] || ''), 'تفاصيل اشتراك أبنائك ومواعيد الحصص.') +
@@ -323,6 +353,88 @@
       (hasSub ? '<a class="venue-box" href="' + MAP_URL + '" target="_blank" rel="noopener"><span>مكان التدريب</span><b>' + VENUE + '</b><em>افتح الموقع في الخرائط ←</em></a>' : '') +
       '<a class="btn btn-wa btn-block" style="margin-top:16px" href="' + WA + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a>' + logoutLink());
   }
+
+  /* ---------- صفحة الابن: الاشتراك والمواعيد والحضور والتقرير الشهري والإعلانات ---------- */
+  var SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
+  var ATT_NAMES = { present: ['حاضر', 'st-ok'], absent: ['غايب', 'st-bad'], excused: ['بعذر', 'st-warn'] };
+  function monthLabel(m) { var p = m.split('-'); return MONTHS[+p[1] - 1] + ' ' + p[0]; }
+  function avgOf(r) { var s = 0; SCORES.forEach(function (x) { s += r[x[0]] || 0; }); return Math.round(s / SCORES.length * 10) / 10; }
+  function trend(now, before) {
+    if (before == null) return '';
+    if (now > before) return '<b class="trend up" title="أعلى من الشهر اللي فات">↑</b>';
+    if (now < before) return '<b class="trend down" title="أقل من الشهر اللي فات">↓</b>';
+    return '<b class="trend same" title="نفس الشهر اللي فات">=</b>';
+  }
+  function reportHtml(r, prev) {
+    return '<div class="skills">' + SCORES.map(function (x) {
+      var v = r[x[0]] || 0;
+      return '<div class="skill"><span>' + x[1] + '</span><div class="bar"><i style="width:' + (v * 20) + '%"></i></div><em>' + v + '/5 ' + trend(v, prev ? prev[x[0]] : null) + '</em></div>';
+    }).join('') + '</div>' +
+      (r.strength ? '<div class="coach-note"><small>نقطة قوة</small>' + esc(r.strength) + '</div>' : '') +
+      (r.to_improve ? '<div class="coach-note"><small>محتاج يتحسن فيه</small>' + esc(r.to_improve) + '</div>' : '') +
+      (r.next_goal ? '<div class="coach-note"><small>هدف الشهر الجاي</small>' + esc(r.next_goal) + '</div>' : '');
+  }
+  function viewKid(p, data) {
+    var g = p.groups, sp = subParts(p), t = iso(new Date()), month = t.slice(0, 7);
+    // الحضور: كل حصص المجموعة المتسجّلة، مع حالة الابن في كل حصة
+    var marks = {}; data.attendance.forEach(function (a) { marks[a.session_id] = a.status; });
+    var rows = data.sessions.filter(function (s) { return s.is_cancelled || marks[s.id]; }).map(function (s) { return { s: s, status: s.is_cancelled ? 'cancelled' : marks[s.id] }; });
+    var inMonth = rows.filter(function (x) { return x.s.date.slice(0, 7) === month && x.status !== 'cancelled'; });
+    var present = inMonth.filter(function (x) { return x.status === 'present'; }).length, excused = inMonth.filter(function (x) { return x.status === 'excused'; }).length;
+    var pct = inMonth.length ? Math.round(present / inMonth.length * 100) : 0;
+    var att = '<section class="kid-sec"><h3>الحضور في ' + MONTHS[+month.slice(5) - 1] + '</h3>' + (inMonth.length
+      ? '<div class="att-ratio"><b>' + present + '</b><span>من ' + inMonth.length + ' حصة' + (excused ? ' · بعذر ' + excused : '') + '</span><em>' + pct + '%</em></div><div class="bar" style="--c:' + (pct >= 75 ? 'var(--green)' : pct >= 50 ? 'var(--yellow)' : 'var(--red)') + '"><i style="width:' + pct + '%"></i></div>'
+      : '<p class="muted">لسه ما اتسجّلش حضور الشهر ده.</p>') +
+      (rows.length ? '<ul class="att-recent">' + rows.slice(0, 8).map(function (x) {
+        var n = x.status === 'cancelled' ? ['الحصة اتلغت', 'st-off'] : ATT_NAMES[x.status];
+        return '<li><span>' + DAYS[new Date(x.s.date + 'T00:00').getDay()] + ' ' + fmt(x.s.date) + ' · ' + t12(x.s.start_time) + '</span><span class="st ' + n[1] + '">' + n[0] + '</span></li>';
+      }).join('') + '</ul>' : '') + '</section>';
+    var reps = data.reports, latest = reps[0], prev = reps[1];
+    var rep = '<section class="kid-sec"><h3>التقرير الشهري</h3>' + (latest
+      ? '<p class="muted">' + monthLabel(latest.month) + ' · التقييم العام <b class="gold">' + avgOf(latest) + ' من 5</b> ' + trend(avgOf(latest), prev ? avgOf(prev) : null) + (prev ? ' <span class="muted">مقارنة بـ' + MONTHS[+prev.month.slice(5, 7) - 1] + '</span>' : '') + '</p>' + reportHtml(latest, prev) +
+        (reps.length > 1 ? '<details class="old-reports"><summary>التقارير السابقة (' + (reps.length - 1) + ')</summary>' + reps.slice(1).map(function (r, i) {
+          return '<details class="old-report"><summary>' + monthLabel(r.month) + ' · ' + avgOf(r) + ' من 5</summary>' + reportHtml(r, reps[i + 2]) + '</details>';
+        }).join('') + '</details>' : '')
+      : '<p class="muted">المدرب بيكتب التقرير آخر كل شهر، وهيظهر هنا أول ما ينشره.</p>') + '</section>';
+    var news = data.news.filter(function (n) { return !n.group_id || n.group_id === p.group_id; });
+    var nw = '<section class="kid-sec"><h3>إعلانات الأكاديمية</h3>' + (news.length ? '<ul class="news">' + news.slice(0, 8).map(function (n) {
+      return '<li><b>' + esc(n.title) + '</b><p class="news-body">' + esc(n.body) + '</p><span>' + fmt(n.created_at.slice(0, 10)) + (n.group_id ? ' · لمجموعة ' + esc(g ? g.name : '') : ' · لكل الأكاديمية') + '</span></li>';
+    }).join('') + '</ul>' : '<p class="muted">مفيش إعلانات دلوقتي.</p>') + '</section>';
+    return '<div class="auth"><div class="auth-card kid-page"><button type="button" class="btn btn-ghost btn-sm kid-back" data-kid-back>→ أبنائي</button>' +
+      '<div class="prow-top kid-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h1>' + esc(p.full_name) + '</h1><p class="muted">' + esc(g ? 'مجموعة ' + g.name : '') + '</p></div>' + sp.badge + '</div>' +
+      '<section class="kid-sec"><h3>الاشتراك والمواعيد</h3>' + (sp.dl || '') + (sp.note || '') + '<a class="venue-box" href="' + MAP_URL + '" target="_blank" rel="noopener"><span>مكان التدريب</span><b>' + VENUE + '</b><em>افتح الموقع في الخرائط ←</em></a></section>' +
+      att + rep + nw + '<a class="btn btn-wa btn-block" style="margin-top:16px" href="' + WA + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a></div></div>';
+  }
+  function openKid(id, fromHistory) {
+    if (!fromHistory) navPush({ kind: 'kid', id: id });
+    loadingView();
+    var since = new Date(); since.setDate(since.getDate() - 75);
+    return sb.from('players').select('id, full_name, status, group_id, groups(name, group_slots(weekday, start_time, end_time)), subscriptions(plan, start_date, end_date)').eq('id', id).eq('parent_id', profile.id).maybeSingle().then(function (r) {
+      if (r.error) throw r.error;
+      if (!r.data) return routeProfile();
+      var p = r.data;
+      return Promise.all([
+        p.group_id ? sb.from('sessions').select('id, date, start_time, is_cancelled').eq('group_id', p.group_id).gte('date', iso(since)).lte('date', iso(new Date())).order('date', { ascending: false }) : Promise.resolve({ data: [] }),
+        sb.from('attendance').select('session_id, status').eq('player_id', id),
+        sb.from('monthly_reports').select('id, month, ball, pass, shot, fitness, discipline, strength, to_improve, next_goal, published_at').eq('player_id', id).eq('status', 'published').order('month', { ascending: false }),
+        sb.from('announcements').select('id, title, body, group_id, created_at').order('created_at', { ascending: false }).limit(20)
+      ]).then(function (q) {
+        for (var i = 0; i < q.length; i++) if (q[i].error) throw q[i].error;
+        var sessions = q[0].data.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.start_time < b.start_time ? 1 : -1); });
+        show(viewKid(p, { sessions: sessions, attendance: q[1].data, reports: q[2].data, news: q[3].data }));
+        // الدعم الفني لما يشاهد اللوحة ما يشيلش علامة «تقرير جديد» عن ولي الأمر
+        if (q[2].data[0] && !viewing) { try { localStorage.setItem(seenKey(id), q[2].data[0].id); } catch (e) { /* التخزين مقفول */ } }
+      });
+    }).catch(function (e) { console.error(e); show(card(head(null, '', 'تعذّر التحميل', friendly(e)) + '<button class="btn btn-gold btn-block" data-retry>حاول مرة ثانية</button>')); });
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-kid-open], [data-kid-back]');
+    if (!t || !profile) return;
+    e.preventDefault();
+    if (t.dataset.kidOpen) openKid(t.dataset.kidOpen);
+    else if (history.state && history.state.azm && history.state.azm.kind === 'kid') history.back();
+    else { navPush({ kind: 'home' }); routeProfile(); }
+  });
 
   /* ---------- الدعم الفني: فتح لوحة أي مستخدم ----------
      الدعم يفضل داخل بحسابه، والمنصة تعرض لوحة الشخص زي ما هو شايفها.
@@ -372,6 +484,7 @@
     if (st.kind === 'staff' && profile.role === 'support') return st.view === 'new' ? openCoach('alerts') : loadCoachRequests();
     if (st.kind === 'super' && profile.role === 'super_admin' && window.AZM_SUPERVISOR) return window.AZM_SUPERVISOR.open({ sb: sb, profile: profile, root: $('app'), tab: st.tab });
     if (st.kind === 'support' && profile.role === 'support') return openSupport(st.area);
+    if (st.kind === 'kid' && profile.role === 'parent' && profile.status === 'active' && st.id) return openKid(st.id, true);
     return routeProfile();
   }
   window.addEventListener('popstate', function (e) { restoreState(e.state && e.state.azm); });
@@ -428,9 +541,14 @@
       }
       if (profile.status === 'disabled') { show(card(head(null, '', 'الحساب معطّل', 'تواصل مع الأكاديمية لإعادة تفعيله.') + '<a class="btn btn-wa btn-block" href="' + WA + '" target="_blank" rel="noopener">تواصل معنا</a>' + logoutLink())); return; }
       if (profile.status === 'active') {
-        return sb.from('players').select('id, full_name, status, groups(name, group_slots(weekday, start_time, end_time)), subscriptions(plan, start_date, end_date)').eq('parent_id', profile.id).neq('status', 'archived').order('created_at').then(function (p) {
+        return sb.from('players').select('id, full_name, status, group_id, groups(name, group_slots(weekday, start_time, end_time)), subscriptions(plan, start_date, end_date)').eq('parent_id', profile.id).neq('status', 'archived').order('created_at').then(function (p) {
           if (p.error) throw p.error;
-          show(viewParentHome(p.data));
+          var ids = p.data.map(function (x) { return x.id; });
+          var reps = ids.length ? sb.from('monthly_reports').select('id, player_id, month').in('player_id', ids).eq('status', 'published') : Promise.resolve({ data: [] });
+          return reps.then(function (r) {
+            // لو التقارير ما اتحمّلتش نعرض الصفحة من غير علامة «تقرير جديد»
+            show(viewParentHome(p.data, r.error ? [] : r.data));
+          });
         });
       }
       // قيد المراجعة أو مرفوض: نشوف آخر طلب

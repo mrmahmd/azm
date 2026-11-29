@@ -587,3 +587,53 @@ table.t.wide { min-width: 760px; }
 .kids-note b { color: var(--gold); }
 .kids-progress { font-size: 12.5px; font-weight: 700; color: var(--yellow, #f3c74f); }
 .kids-progress.done { color: var(--green); }
+
+/* ---------- لوحة المدرب: الحضور والتقارير والإعلانات ---------- */
+.c-sessions li .btn { margin-inline-start: auto; }
+.c-sess { font-size: 12.5px; line-height: 1.9; color: var(--text-soft); }
+.c-sess b { color: var(--gold); }
+.c-sess .btn { margin-top: 4px; }
+.c-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 14px 0; padding: 12px 14px; border-radius: 14px; background: rgba(242, 201, 76, .09); border: 1px solid rgba(242, 201, 76, .4); }
+.c-banner b { color: var(--yellow); }
+.c-banner span { font-size: 12.5px; color: var(--text-soft); flex: 1 1 220px; }
+.c-body { white-space: pre-line; font-size: 13.5px; line-height: 1.8; }
+.att-list { list-style: none; display: grid; gap: 6px; padding: 0; margin: 0; }
+.att-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .04); }
+.att-list li b { flex: 1 1 120px; font-size: 14px; }
+.att-pick { display: flex; gap: 4px; }
+.att-pick button { min-width: 58px; min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.att-pick button:disabled { opacity: .45; cursor: not-allowed; }
+.att-pick button.att-ok.on { background: var(--green); border-color: var(--green); color: #0b1712; }
+.att-pick button.att-bad.on { background: var(--red); border-color: var(--red); color: #fff; }
+.att-pick button.att-warn.on { background: var(--yellow); border-color: var(--yellow); color: #0b1712; }
+.score-list { display: grid; gap: 8px; margin-top: 8px; }
+.score-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13.5px; font-weight: 700; }
+.score-pick { display: flex; gap: 4px; }
+.score-pick button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); font-weight: 800; cursor: pointer; }
+.score-pick button.on { background: var(--gold); border-color: var(--gold); color: #0b1712; }
+
+/* ---------- صفحة الابن لولي الأمر ---------- */
+.kid-open { margin-top: 12px; }
+.new-report { font-size: 10.5px; vertical-align: middle; }
+.kid-page { text-align: start; }
+.kid-back { margin-bottom: 12px; }
+.kid-head h1 { font-size: 1.2rem; }
+.kid-sec { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.kid-sec h3 { font-size: .98rem; font-weight: 800; margin-bottom: 10px; color: var(--gold); }
+.att-ratio { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.att-ratio b { font-size: 2rem; font-weight: 900; line-height: 1; }
+.att-ratio span { font-size: 13px; color: var(--text-soft); }
+.att-ratio em { margin-inline-start: auto; font-style: normal; font-weight: 900; color: var(--gold); }
+.att-recent { list-style: none; display: grid; gap: 4px; padding: 0; margin: 12px 0 0; }
+.att-recent li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; padding: 6px 0; border-top: 1px solid var(--line); }
+.att-recent li:first-child { border-top: 0; }
+.skill { grid-template-columns: 96px 1fr 54px; }
+.trend { font-size: 13px; }
+.trend.up { color: var(--green); }
+.trend.down { color: var(--red); }
+.trend.same { color: var(--text-soft); }
+.gold { color: var(--gold); }
+.old-reports { margin-top: 14px; }
+.old-reports summary, .old-report summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--silver); padding: 6px 0; }
+.old-report { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, .035); }
+.news-body { white-space: pre-line; font-size: 13px; line-height: 1.8; margin: 2px 0; }
