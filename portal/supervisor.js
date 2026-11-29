@@ -23,6 +23,8 @@
   const actions = { insert: 'إضافة', update: 'تحديث', delete: 'حذف' };
   const scoreLabels = { ball: 'التحكم بالكرة', pass: 'التمرير', shot: 'التسديد', fitness: 'اللياقة', discipline: 'الانضباط' };
   const colors = ['var(--gold)', 'var(--green)', 'var(--blue)', 'var(--yellow)', 'var(--red)'];
+  const openingDay = '2026-12-05';
+  const openingMonth = openingDay.slice(0, 7);
   const pageSize = 20;
   const numberFormat = new Intl.NumberFormat('ar-SA-u-nu-latn');
   const currency = new Intl.NumberFormat('ar-SA-u-nu-latn', { style: 'currency', currency: 'SAR', maximumFractionDigits: 2 });
@@ -44,9 +46,10 @@
   }
   function empty(text = 'لا توجد سجلات في هذا القسم.') { return '<p class="super-empty">' + text + '</p>'; }
   function card(title, body) { return '<section class="card"><h3>' + title + '</h3>' + body + '</section>'; }
-  function kpis(stats) {
-    return '<div class="kpis super-kpis">' + stats.map(([label, value, color]) =>
-      '<div class="kpi" style="--c:' + color + '"><strong>' + escape(value) + '</strong><span>' + label + '</span></div>'
+  function kpis(stats, layout = '') {
+    return '<div class="kpis super-kpis ' + layout + '">' + stats.map(([label, value, color, detail]) =>
+      '<div class="kpi" style="--c:' + color + '"><strong><bdi>' + escape(value) + '</bdi></strong>' +
+      '<span>' + label + '</span>' + (detail ? '<small>' + escape(detail) + '</small>' : '') + '</div>'
     ).join('') + '</div>';
   }
   function chart(items, isPercent = false, currencyMode = false) {
@@ -59,9 +62,10 @@
         '</span><span class="bar" aria-hidden="true"><i style="width:' + size + '%"></i></span><span>' + escape(formatted) + '</span></li>';
     }).join('') + '</ul>';
   }
-  function table(head, rows) {
+  function table(head, rows, label = '') {
     if (!rows.length) return empty();
-    return '<div class="table-wrap super-table"><table class="t"><thead><tr>' +
+    const region = label ? ' role="region" aria-label="' + escape(label) + '" tabindex="0"' : '';
+    return '<div class="table-wrap super-table"' + region + '><table class="t"><thead><tr>' +
       head.map(text => '<th scope="col">' + escape(text) + '</th>').join('') + '</tr></thead><tbody>' +
       rows.map(row => '<tr>' + row.map(cell => '<td>' + cell + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
   }
@@ -101,10 +105,12 @@
       '<p class="muted">المشرف العام</p></div></div><div class="super-tools"><span class="super-mode">اطلاع فقط</span>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-super-refresh>تحديث</button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' +
+      '<p class="super-note" role="status" data-super-fin-update hidden></p>' +
       '<div class="super-content"></div></main><dialog class="super-dialog" aria-labelledby="super-detail-title"></dialog></div>';
 
     const shell = root.querySelector('.supervisor-shell');
     const content = shell.querySelector('.super-content');
+    const financeUpdate = shell.querySelector('[data-super-fin-update]');
     const dialog = shell.querySelector('.super-dialog');
     if (!granted.length) {
       content.innerHTML = card('صلاحيات المشرف', empty('لا توجد أقسام مخصّصة لهذا الحساب. تواصل مع الدعم الفني.'));
@@ -135,43 +141,54 @@
       };
     }
     async function fetchData(tab) {
-      const period = tab === 'overview' ? D.periodFor(currentMonth, 'month', now) : D.periodFor(periodSelection.month, periodSelection.mode, now);
+      const periodMode = tab === 'overview' ? 'month' : periodSelection.mode;
+      const period = D.periodFor(tab === 'overview' ? currentMonth : periodSelection.month, periodMode, now);
       const jobs = { first: base() };
       if (tab === 'players' || tab === 'finance') jobs.parents = read.parents();
-      if (tab === 'finance' && can('finance')) { jobs.items = read.financeItems(); jobs.settings = read.settings(['offer_seats']); }
-      if (tab === 'subscriptions' || tab === 'overview') jobs.settings = read.settings(['offer_seats']);
+      if (tab === 'finance' || tab === 'subscriptions' || tab === 'overview') jobs.settings = read.settings(['offer_seats']);
+      if (tab === 'finance') jobs.items = read.financeItems();
+      if (tab === 'overview' && can('finance')) jobs.items = read.financeItems().catch(() => null);
       if (tab === 'reports' || tab === 'overview') jobs.attendance = read.attendance(period);
       if (tab === 'reports') jobs.reports = read.reports(period);
       if (tab === 'overview') jobs.activity = read.activity().catch(() => null);
-      if (can('finance') && (tab === 'overview' || tab === 'finance' || (tab === 'reports' && state.reportKind === 'finance'))) {
+      if (can('finance') && (tab === 'overview' || (tab === 'reports' && state.reportKind === 'finance'))) {
         jobs.finance = read.financeInputs(period.through);
       }
       const { first: shared, parents, ...result } = Object.fromEntries(await Promise.all(
         Object.entries(jobs).map(async ([key, job]) => [key, await job])));
       const actorIds = [...(result.finance ? result.finance.payments.map(row => row.recorded_by) : []), ...(result.items || []).map(row => row.payment?.recorded_by)];
       const actors = tab !== 'overview' && actorIds.some(Boolean) ? await read.paymentActors([...new Set(actorIds.filter(Boolean))]) : [];
-      return { ...shared, ...result, period, actors: D.index(actors), parents: D.index(parents || []) };
+      return { ...shared, ...result, period, periodMode, actors: D.index(actors), parents: D.index(parents || []) };
     }
     async function load(tab = state.tab) {
       if (!can(tab)) return;
       const version = ++state.sequence;
+      const keepFinance = tab === 'finance' && state.tab === tab && state.dataset;
       state.tab = tab;
-      state.output = null;
-      state.dataset = null;
       for (const link of shell.querySelectorAll('[data-super-tab]')) {
         const selected = link.dataset.superTab === tab;
         link.classList.toggle('on', selected);
         if (selected) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
       }
-      content.innerHTML = title() + '<p class="super-note" role="status">جاري تحديث البيانات…</p>';
+      financeUpdate.hidden = !keepFinance;
+      financeUpdate.textContent = keepFinance ? 'جاري تحديث بيانات المالية…' : '';
+      if (!keepFinance) {
+        state.output = null;
+        state.dataset = null;
+        content.innerHTML = title() + '<p class="super-note" role="status">جاري تحديث البيانات…</p>';
+      }
       try {
         const dataset = await fetchData(tab);
         if (version !== state.sequence || !shell.isConnected) return;
         state.dataset = dataset;
         render();
+        financeUpdate.hidden = true;
       } catch {
-        if (version === state.sequence) {
+        if (version !== state.sequence || !shell.isConnected) return;
+        if (keepFinance) {
+          financeUpdate.textContent = 'تعذّر تحديث المالية. البيانات المعروضة من آخر تحميل ناجح.';
+        } else {
           content.innerHTML = title() + empty('تعذّر تحميل القسم. اضغط تحديث للمحاولة مرة أخرى.');
         }
       }
@@ -192,7 +209,7 @@
         ['مقاعد العرض المتبقية', num(seatCount), colors[0]]
       ];
       if (fin) tiles.splice(1, 0, ['إيراد الشهر المحصّل', money(fin.collected), colors[0]]);
-      const trend = D.monthSeries(currentMonth).map(month => [
+      const trend = D.monthSeries(currentMonth).filter(month => month >= openingMonth && now >= openingDay).map(month => [
         D.monthName(month), D.newPlayers(stats.history, D.periodFor(month, 'month', now)).length
       ]);
       const assigned = D.groupBy(stats.items.filter(item => item.player.status === 'active'), item => item.player.group_id);
@@ -205,8 +222,7 @@
       const recent = activity ? activity.map(item => '<li><span>' + escape(actions[item.action] || item.action) + ' · ' +
         escape(entities[item.entity] || item.entity) + '</span><time datetime="' + escape(item.at) + '">' + fmt(item.at) + '</time></li>').join('') : '';
       const status = ['active', 'soon', 'upcoming', 'expired', 'none'].map((key, index) => [statuses[key][0], stats.statuses[key], colors[index]]);
-      const revenue = fin ? card('المبالغ المحصّلة خلال الأشهر الستة', chart(D.monthSeries(currentMonth).map(month =>
-        [D.monthName(month), D.financeStats(data.finance, data.subscriptionRows, D.periodFor(month, 'month', now)).collected]), false, true)) : '';
+      const revenue = fin ? subscriptionValueByStart(data.items) : '';
       return title(period.label) + kpis(tiles) + '<div class="grid grid-2">' +
         card('المشتركون الجدد حسب الشهر', chart(trend)) + card('توزيع اللاعبين النشطين على المجموعات', chart(distribution)) +
         card('حالة الاشتراكات', chart(status)) + card('الحضور حسب يوم الحصة', chart(days, true)) + revenue +
@@ -279,8 +295,10 @@
         (pdf ? '<button class="btn btn-ghost btn-sm" type="button" data-super-export="pdf">طباعة أو حفظ PDF</button>' : '') + '</div>';
     }
     function outputTable(output, key) {
-      return pagination(key, output.rows, rows => table(output.columns, rows.map(row =>
-        row.map((cell, index) => escape(index === output.moneyColumn ? money(cell) : cell ?? '—')))));
+      return pagination(key, output.rows, rows => {
+        const formatted = rows.map(row => row.map((cell, index) => escape(index === output.moneyColumn ? money(cell) : cell ?? '—')));
+        return table(output.columns, formatted, key === 'finance' ? output.title : '');
+      });
     }
 
     const methodNames = { salla: 'سلة', cash: 'كاش', card: 'بطاقة' };
@@ -292,6 +310,19 @@
       if (item.start_date > now) return 'upcoming';
       return item.end_date >= now ? 'live' : 'ended';
     }
+    function subscriptionValueByStart(items) {
+      const heading = 'قيمة الاشتراكات حسب شهر البداية';
+      if (!items) return card(heading, empty('تعذّر تحميل قيمة الاشتراكات.'));
+      const byMonth = new Map();
+      for (const item of items) {
+        if (!item.payment || item.amount == null || !item.start_date || item.start_date < openingDay ||
+            D.today(new Date(item.payment.paid_at)) > now) continue;
+        const month = item.start_date.slice(0, 7);
+        byMonth.set(month, (byMonth.get(month) || 0) + (Number(item.amount) || 0));
+      }
+      const rows = [...byMonth.keys()].sort().slice(-6).map(month => [D.monthName(month), byMonth.get(month)]);
+      return card(heading, rows.length ? chart(rows, false, true) : empty('لا توجد اشتراكات مدفوعة للعرض.'));
+    }
     function finance(data) {
       const period = data.period;
       const sum = list => list.reduce((total, item) => total + (Number(item.amount) || 0), 0);
@@ -301,7 +332,8 @@
       const current = within(items, period);
       const revenue = sum(current);
       const previousMonth = D.monthSeries(period.start.slice(0, 7), 2)[0];
-      const previous = periodSelection.mode === 'month' ? sum(within(items, D.periodFor(previousMonth, 'month', now))) : null;
+      const previous = data.periodMode === 'month' && previousMonth >= openingMonth
+        ? sum(within(items, D.periodFor(previousMonth, 'month', now))) : 0;
       const change = previous ? Math.round((revenue - previous) / previous * 100) : null;
       const unregistered = items.filter(item => item.order?.status === 'available');
       const amountBySub = new Map(items.filter(item => item.subscription_id).map(item => [item.subscription_id, Number(item.amount)]));
@@ -314,8 +346,8 @@
         ['مقارنة بالشهر اللي فات', change == null ? '—' : (change > 0 ? '+' : '') + num(change) + '%', change != null && change < 0 ? colors[4] : colors[1]],
         ['اشتراكات مدفوعة', num(current.length), colors[2]],
         ['متوسط الاشتراك', money(current.length ? revenue / current.length : null), colors[3]],
-        ['مدفوع وولي الأمر ما سجّلش', num(unregistered.length) + ' · ' + money(sum(unregistered)), colors[4]],
-        ['متوقع تجديده خلال 30 يوم', num(soon.length) + ' · ' + money(expected), colors[1]],
+        ['مدفوع وولي الأمر ما سجّلش', money(sum(unregistered)), colors[4], num(unregistered.length) + ' اشتراك'],
+        ['متوقع تجديده خلال 30 يوم', money(expected), colors[1], num(soon.length) + ' اشتراك'],
         ['مقاعد عرض التأسيس الباقية', seatLimit == null ? '—' : num(Math.max(0, seatLimit - offerUsed)), colors[0]]
       ];
       const f = state.fin, needle = normalize(f.search);
@@ -344,13 +376,12 @@
         labelSelect('المجموعة', 'group', groups, f.group) + '<button class="btn btn-gold btn-sm">تصفية</button></form>';
       const methodChart = chart(['salla', 'cash', 'card'].map((key, index) => [methodNames[key], sum(current.filter(item => item.order?.method === key)), colors[index]]), false, true);
       const kindChart = chart([['اشتراكات جديدة', sum(current.filter(item => item.order?.kind !== 'renewal')), colors[1]], ['تجديدات', sum(current.filter(item => item.order?.kind === 'renewal')), colors[0]]], false, true);
-      const trend = chart(D.monthSeries(currentMonth).map(month => [D.monthName(month), sum(within(items, D.periodFor(month, 'month', now)))]), false, true);
       const totalRow = rows.length ? '<p class="super-total">الإجمالي <b>' + money(sum(rows)) + '</b> · ' + num(rows.length) + ' اشتراك</p>' : '';
-      return title(period.label) + periodForm(false) + kpis(tiles) +
+      return title(period.label) + periodForm(false) + '<div class="super-fin-summary">' + kpis(tiles, 'super-fin-kpis') + '</div>' +
         '<p class="super-note">المبالغ هي اللي المدرب سجّلها فعلًا لكل ابن، من لحظة إضافة الطلب، حتى لو ولي الأمر لسه ما سجّلش حسابه.</p>' +
         '<div class="grid grid-2">' + card('الإيراد حسب طريقة الدفع', methodChart) + card('جديد وتجديد', kindChart) + '</div>' +
-        '<div class="super-section">' + card('الإيراد خلال الأشهر الستة', trend) + '</div>' +
-        '<div class="super-section">' + card('سجل الاشتراكات المالية', filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>';
+        '<div class="super-section">' + subscriptionValueByStart(data.items) + '</div>' +
+        '<div class="super-section super-fin-ledger">' + card(state.output.title, filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>';
     }
 
     function reportOutput(data) {
@@ -425,7 +456,16 @@
 
     const pages = { overview, players, subscriptions, finance, reports };
     function render() {
-      if (state.dataset) content.innerHTML = pages[state.tab](state.dataset);
+      if (!state.dataset) return;
+      const previousTable = content.querySelector('.super-fin-ledger .super-table');
+      const scrollLeft = previousTable?.scrollLeft || 0;
+      const tableFocused = previousTable && previousTable === document.activeElement;
+      content.innerHTML = pages[state.tab](state.dataset);
+      const nextTable = content.querySelector('.super-fin-ledger .super-table');
+      if (nextTable) {
+        nextTable.scrollLeft = scrollLeft;
+        if (tableFocused) nextTable.focus({ preventScroll: true });
+      }
     }
     function shellDialog(title, body) {
       dialog.innerHTML = '<form method="dialog"><button type="submit" class="btn btn-ghost btn-sm super-close">إغلاق</button></form>' +
