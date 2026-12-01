@@ -310,7 +310,7 @@
             (kids.length ? '<ul class="sup-kids">' + kids.map(k => { const [kl, kc] = kidState(k);
               return '<li><b>' + escapeHtml(k.full_name) + '</b><span>' + escapeHtml(groupName.get(k.group_id) || 'بدون مجموعة') + '</span>' + badge(kl, kc) + '</li>'; }).join('') + '</ul>'
               : '<p class="sup-meta">ما أضافش أبناء لسه.</p>') +
-            '<p class="sup-meta">آخر دخول: ' + dayOf(p.last_login_at) + ' · الحساب من ' + dayOf(p.created_at) + '</p>' +
+            '<p class="sup-meta">' + (p.last_login_at ? 'آخر دخول: ' + dayOf(p.last_login_at) + ' · ' : '') + 'الحساب من ' + dayOf(p.created_at) + '</p>' +
             '<div class="support-actions">' + (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') +
             waLinkBtn(mobile, 'أهلًا ' + (p.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم.') + button('إجراءات الحساب', 'data-profile="' + p.id + '"') + '</div></article>';
         }).join('') + '</div>' + more(list.length);
@@ -335,27 +335,28 @@
       const chips = [['all', 'الكل', rows.length], ...roles.map(([k, l]) => [k, l, rows.filter(p => p.role === k).length]), ['codes', 'رموز التفعيل', current.codes.length]];
       mount(body, toolbar('الاسم أو اسم المستخدم', chips), () => {
         const codeList = current.codes.filter(c => matches(current.q, [c.label]));
-        const codesHtml = '<section class="sup-section"><div class="sup-section-head"><h3 class="sup-h">رموز تفعيل ما اتستخدمتش</h3>' + button('إصدار رمز تفعيل', 'data-create-invite', 'btn-gold') + '</div>' +
-          (codeList.length ? '<div class="sup-cards">' + codeList.map(c => { const [l, cls] = inviteState(c);
-            return '<article class="sup-card"><div class="sup-card-head"><div class="sup-who"><b>' + escapeHtml(c.label) + '</b><span>' + escapeHtml(labels[c.role] || c.role) + '</span></div>' + badge(l, cls) + '</div>' +
-              '<p class="sup-meta">ينتهي ' + dayOf(c.expires_at) + (c.sections && c.sections.length ? ' · الأقسام: ' + escapeHtml(format(c.sections)) : '') + '</p>' +
-              (c.role !== 'support' ? '<div class="support-actions">' + button('استبدال الرمز', 'data-code="' + c.id + ':replace"') + button('إلغاء الرمز', 'data-code="' + c.id + ':revoke"', 'btn-danger') + '</div>' : '') + '</article>';
+        // صفوف بعرض الصفحة: الاسم، التفاصيل، الحالة، الأزرار في سطر واحد بدل كروت متفرقة
+        const row = (who, info, tags, actions) => '<div class="sup-row">' + who + '<div class="sup-info">' + info + '</div><div class="sup-tags">' + tags + '</div><div class="support-actions">' + actions + '</div></div>';
+        const codesHtml = '<section class="sup-section"><div class="sup-section-head"><h3 class="sup-h">رموز تفعيل ما اتستخدمتش <span class="muted">(' + codeList.length + ')</span></h3>' + button('+ إصدار رمز تفعيل', 'data-create-invite', 'btn-gold') + '</div>' +
+          (codeList.length ? '<div class="sup-rows">' + codeList.map(c => { const [l, cls] = inviteState(c);
+            return row('<div class="sup-who"><b>' + escapeHtml(c.label) + '</b><span>' + escapeHtml(labels[c.role] || c.role) + '</span></div>',
+              'ينتهي ' + dayOf(c.expires_at) + (c.sections && c.sections.length ? '<br>الأقسام: ' + escapeHtml(format(c.sections)) : ''), badge(l, cls),
+              c.role !== 'support' ? button('استبدال الرمز', 'data-code="' + c.id + ':replace"') + button('إلغاء', 'data-code="' + c.id + ':revoke"', 'btn-danger') : '');
           }).join('') + '</div>' : '<p class="support-empty">مفيش رموز مفتوحة.</p>') + '</section>';
         if (current.filter === 'codes') return codesHtml;
         const shownRoles = roles.filter(([k]) => current.filter === 'all' || current.filter === k);
         return shownRoles.map(([key, title]) => {
           const list = rows.filter(p => p.role === key && matches(current.q, [p.full_name, p.username, p.phone]));
           if (!list.length) return '';
-          return '<section class="sup-section"><h3 class="sup-h">' + title + ' <span class="muted">(' + list.length + ')</span></h3><div class="sup-cards">' + list.map(p => {
+          return '<section class="sup-section"><h3 class="sup-h">' + title + ' <span class="muted">(' + list.length + ')</span></h3><div class="sup-rows">' + list.map(p => {
             const [label, cls] = accountState[p.status] || ['—', 'st-off'];
             const coached = (groups.data || []).filter(g => g.coach_id === p.id).map(g => g.name).join('، ');
-            const extra = key === 'coach' ? 'المجموعات: ' + (coached || 'مفيش')
-              : key === 'super_admin' ? 'الأقسام: ' + ((perms.data || []).filter(x => x.user_id === p.id).map(x => labels[x.section] || x.section).join('، ') || 'مفيش') : '';
-            const own = p.role === 'support';
-            return '<article class="sup-card"><div class="sup-card-head"><span class="avatar">' + escapeHtml((p.full_name || '؟').charAt(0)) + '</span>' +
-              '<div class="sup-who"><b>' + escapeHtml(p.full_name || '—') + '</b><bdi dir="ltr">' + escapeHtml(p.username) + '</bdi></div>' + badge(label, cls) + (isLocked(p) ? badge('مقفول', 'st-bad') : '') + '</div>' +
-              (extra ? '<p class="sup-meta">' + escapeHtml(extra) + '</p>' : '') + '<p class="sup-meta">آخر دخول: ' + dayOf(p.last_login_at) + '</p>' +
-              (own ? '' : '<div class="support-actions">' + (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') + button('إجراءات الحساب', 'data-profile="' + p.id + '"') + '</div>') + '</article>';
+            const info = key === 'coach' ? 'المجموعات: ' + escapeHtml(coached || 'مفيش')
+              : key === 'super_admin' ? 'الأقسام: ' + escapeHtml((perms.data || []).filter(x => x.user_id === p.id).map(x => labels[x.section] || x.section).join('، ') || 'مفيش')
+              : p.id === profile.id ? 'حسابك' : '';
+            return row('<span class="avatar">' + escapeHtml((p.full_name || '؟').charAt(0)) + '</span><div class="sup-who"><b>' + escapeHtml(p.full_name || '—') + '</b><bdi dir="ltr">' + escapeHtml(p.username) + '</bdi></div>',
+              info + (p.last_login_at ? '<br>آخر دخول: ' + dayOf(p.last_login_at) : ''), badge(label, cls) + (isLocked(p) ? badge('مقفول', 'st-bad') : ''),
+              p.role === 'support' ? '' : (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') + button('إجراءات الحساب', 'data-profile="' + p.id + '"'));
           }).join('') + '</div></section>';
         }).join('') + (current.filter === 'all' ? codesHtml : '') || '<p class="support-empty">مفيش نتائج.</p>';
       });
