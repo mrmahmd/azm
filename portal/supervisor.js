@@ -25,6 +25,7 @@
   const colors = ['var(--gold)', 'var(--green)', 'var(--blue)', 'var(--yellow)', 'var(--red)'];
   const openingDay = '2026-12-05';
   const openingMonth = openingDay.slice(0, 7);
+  const openingMonthStart = openingMonth + '-01';
   const pageSize = 20;
   const numberFormat = new Intl.NumberFormat('ar-SA-u-nu-latn');
   const currency = new Intl.NumberFormat('ar-SA-u-nu-latn', { style: 'currency', currency: 'SAR', maximumFractionDigits: 2 });
@@ -200,7 +201,7 @@
       const renewals = D.renewalStats(stats.history, period, now);
       const seatLimit = settings.offer_seats;
       const seatCount = seatLimit == null ? null : Math.max(0, seatLimit - stats.offerUsed);
-      const fin = data.finance && D.financeStats(data.finance, data.subscriptionRows, period);
+      const fin = data.finance && D.financeStats(data.finance, data.subscriptionRows, period, openingMonthStart);
       const tiles = [
         ['مشترك نشط', num(stats.statuses.active + stats.statuses.soon), colors[1]],
         ['الحضور خلال الشهر', pct(D.ratio(totalAttendance.present, totalAttendance.total)), colors[2]],
@@ -328,7 +329,9 @@
       const sum = list => list.reduce((total, item) => total + (Number(item.amount) || 0), 0);
       const paidDay = item => D.today(new Date(item.payment.paid_at));
       const items = (data.items || []).filter(item => item.payment && item.amount != null);
-      const within = (list, p) => list.filter(item => { const day = paidDay(item); return day >= p.start && day <= p.through; });
+      // الإيراد بتاريخ الدفع، والدفعات اللي قبل الافتتاح (حجوزات مقدّمة) تتحسب في شهر الافتتاح
+      const revenueDay = item => { const day = paidDay(item); return day < openingMonthStart ? openingMonthStart : day; };
+      const within = (list, p) => list.filter(item => { const day = revenueDay(item); return day >= p.start && day <= p.through; });
       const current = within(items, period);
       const revenue = sum(current);
       const previousMonth = D.monthSeries(period.start.slice(0, 7), 2)[0];
@@ -378,7 +381,7 @@
       const kindChart = chart([['اشتراكات جديدة', sum(current.filter(item => item.order?.kind !== 'renewal')), colors[1]], ['تجديدات', sum(current.filter(item => item.order?.kind === 'renewal')), colors[0]]], false, true);
       const totalRow = rows.length ? '<p class="super-total">الإجمالي <b>' + money(sum(rows)) + '</b> · ' + num(rows.length) + ' اشتراك</p>' : '';
       return title(period.label) + periodForm(false) + '<div class="super-fin-summary">' + kpis(tiles, 'super-fin-kpis') + '</div>' +
-        '<p class="super-note">المبالغ هي اللي المدرب سجّلها فعلًا لكل ابن، من لحظة إضافة الطلب، حتى لو ولي الأمر لسه ما سجّلش حسابه.</p>' +
+        '<p class="super-note">المبالغ هي اللي المدرب سجّلها فعلًا لكل ابن، من لحظة إضافة الطلب، حتى لو ولي الأمر لسه ما سجّلش حسابه. الدفعات اللي قبل الافتتاح (' + fmt(openingDay) + ') محسوبة في شهر الافتتاح، وتاريخ دفعها الحقيقي ظاهر في الجدول.</p>' +
         '<div class="grid grid-2">' + card('الإيراد حسب طريقة الدفع', methodChart) + card('جديد وتجديد', kindChart) + '</div>' +
         '<div class="super-section">' + subscriptionValueByStart(data.items) + '</div>' +
         '<div class="super-section super-fin-ledger">' + card(state.output.title, filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>';
@@ -421,7 +424,7 @@
       if (state.reportKind === 'renewal') return { title: selected, columns: ['اللاعب', 'انتهاء الاشتراك', 'النتيجة', 'بداية الاشتراك التالي'],
         rows: renewal.items.map(({ current, next }) => [person(data.playerIndex.get(current.player_id)), fmt(current.end_date),
           next ? 'جدّد' : 'لم يجدّد خلال 30 يومًا', fmt(next?.start_date)]) };
-      if (state.reportKind === 'finance' && can('finance')) return { ...ledger(data, D.financeStats(data.finance, data.subscriptionRows, period)), title: selected };
+      if (state.reportKind === 'finance' && can('finance')) return { ...ledger(data, D.financeStats(data.finance, data.subscriptionRows, period, openingMonthStart)), title: selected };
       return { title: selected, columns: [], rows: [] };
     }
     function coachReports(data) {

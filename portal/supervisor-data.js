@@ -191,13 +191,15 @@
   function ratio(numerator, denominator) {
     return denominator ? Math.round(numerator / denominator * 100) : null;
   }
-  function financeStats(inputs, history, period) {
+  // opening: أول يوم في شهر الافتتاح. الدفعات اللي قبله (حجوزات مقدّمة) تتحسب في شهر الافتتاح
+  function financeStats(inputs, history, period, opening) {
     const { payments, prices } = inputs;
     const cohort = history.filter(row => row.start_date >= period.start && row.start_date <= period.through);
     const ending = riyadhTimestamp(offsetDay(period.through, 1));
     const starting = riyadhTimestamp(period.start);
+    const floor = opening ? riyadhTimestamp(opening) : null;
     const within = payments.filter(row => {
-      const at = new Date(row.paid_at).toISOString();
+      const paid = new Date(row.paid_at).toISOString(), at = floor && paid < floor ? floor : paid;
       return at >= starting && at < ending;
     });
     const matched = groupBy(payments.filter(row => new Date(row.paid_at).toISOString() < ending), row => row.subscription_id);
