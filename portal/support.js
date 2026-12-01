@@ -40,13 +40,22 @@
     login_events: ['محاولات الدخول', 'at,id', 'username_tried', { at: 'الوقت', username_tried: 'اسم المستخدم', success: 'نجحت', user_id: 'الحساب' }],
     staff_permissions: ['صلاحيات المشرفين', 'user_id,section', null, { user_id: 'حساب المشرف', section: 'القسم' }],
     problems: ['المشاكل'],
-    pricing: ['الأسعار والمواعيد'],
+    pricing: ['الأكاديمية: المجموعات والمواعيد والأسعار'],
+    registration: ['التسجيل'],
+    parents: ['أولياء الأمور'],
+    staff: ['الطاقم'],
     settings: ['إعدادات المنصة', 'key', 'key', { key: 'الإعداد', value: 'القيمة', updated_at: 'آخر تعديل', updated_by: 'عدّله' }]
   };
+  // القائمة الرئيسية: 7 أقسام حسب الشغل اليومي، والجداول الخام كلها جوه «السجلات المتقدمة»
+  const mainNav = [
+    ['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
+    ['problems', 'المشاكل'], ['pricing', 'الأكاديمية'], ['records', 'السجلات المتقدمة']
+  ];
+  const views = new Set(['overview', 'registration', 'parents', 'staff', 'problems', 'pricing']);
   const navigation = [
-    ['الدعم والتشغيل', ['salla_orders', 'registration_requests', 'profiles', 'activation_codes', 'request_players', 'audit_log', 'login_events']],
+    ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'profiles', 'activation_codes', 'staff_permissions']],
     ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'monthly_reports', 'announcements']],
-    ['الإدارة', ['pricing', 'staff_permissions', 'settings']]
+    ['السجلات والإعدادات', ['audit_log', 'login_events', 'settings']]
   ];
   const compositeKeys = new Set(['request_players', 'attendance', 'staff_permissions', 'settings']);
   const names = {
@@ -127,15 +136,14 @@
     // كل انتقال لقسم يضيف خطوة في سجل المتصفح، فزر الرجوع يرجّع للقسم اللي قبله
     const go = area => { window.AZM_NAV?.push({ kind: 'support', area }); return load(area); };
     if (profile.role !== 'support' || profile.status !== 'active') return Promise.resolve();
-    const current = { area: 'overview', search: '', profileField: 'full_name', page: 0, version: 0, rows: [], names: {}, total: 0, pending: false };
+    const current = { area: 'overview', search: '', profileField: 'full_name', page: 0, version: 0, rows: [], names: {}, total: 0, pending: false,
+      q: '', filter: '', preset: '', shown: 40, view: null };
     root.innerHTML = '<div class="support-shell"><header class="support-head"><div class="support-brand">' +
       '<img src="../assets/azm-logo.webp" alt=""><div><p>أكاديمية عزم</p><h1>لوحة الدعم الفني</h1></div></div>' +
       '<div class="support-identity"><span><b>' + escapeHtml(profile.full_name) + '</b><small dir="ltr">' + escapeHtml(profile.username) +
       '</small></span><button type="button" class="btn btn-ghost btn-sm" data-logout>خروج</button></div></header>' +
       '<div class="support-layout"><aside class="support-sidebar"><nav aria-label="أقسام الدعم الفني">' +
-      '<button type="button" data-area="overview">نظرة عامة</button><button type="button" data-area="problems">المشاكل</button>' +
-      navigation.map(([label, items]) => '<p>' + label + '</p>' + items.map(area =>
-        '<button type="button" data-area="' + area + '">' + areas[area][0] + '</button>').join('')).join('') +
+      mainNav.map(([area, label]) => '<button type="button" data-area="' + area + '" data-nav="' + area + '">' + label + '</button>').join('') +
       '</nav></aside><main class="support-main" id="support-content"></main></div>' +
       '<dialog class="support-dialog" aria-labelledby="support-dialog-title"></dialog></div>';
 
@@ -150,31 +158,209 @@
       return content.querySelector('.support-body');
     }
 
-    async function overview(body) {
-      const summary = [
-        ['registration_requests', 'طلبات قيد المراجعة', 'status', 'pending'],
-        ['salla_orders', 'طلبات مستنية تسجيل ولي الأمر', 'status', 'available'],
-        ['profiles', 'الحسابات النشطة', 'status', 'active'],
-        ['players', 'اللاعبون النشطون', 'status', 'active'],
-        ['subscriptions', 'الاشتراكات الجارية']
-      ];
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
-      const result = await Promise.all(summary.map(async ([area, title, key, value]) => {
-        let query = sb.from(area).select('id', { count: 'exact', head: true });
-        query = key ? query.eq(key, value) : query.lte('start_date', today).gte('end_date', today);
-        const { count, error } = await query;
-        return '<button class="support-stat" type="button" data-area="' + area + '"><span>' + title +
-          '</span><b>' + (error ? '—' : count ?? 0) + '</b></button>';
-      }));
-      body.innerHTML = '<div class="support-stats">' + result.join('') +
-        '</div><div class="support-quick"><h3>الإجراءات السريعة</h3><div class="support-actions">' +
-        '<button type="button" class="btn btn-gold btn-sm" data-area="problems">المشاكل</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-area="salla_orders">الطلبات</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-create-invite>إصدار رمز تفعيل</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-area="profiles">البحث عن حساب</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-support-requests>مراجعة طلبات التسجيل</button>' +
-        '</div></div>';
+    /* ---------- أدوات الأقسام الجديدة: بحث وفلاتر ثابتة فوق، والقائمة بتتحدّث في مكانها ---------- */
+    function matches(needle, values) {
+      if (!needle) return true;
+      const n = String(needle).trim().toLowerCase(), d = digits(needle);
+      return values.some(v => { const t = String(v || '').toLowerCase(); return t.includes(n) || (d && digits(v).includes(d)); });
     }
+    function toolbar(placeholder, chips) {
+      return '<div class="sup-toolbar"><input type="search" data-sup-q maxlength="80" placeholder="' + escapeHtml(placeholder) + '" value="' + escapeHtml(current.q) + '" aria-label="بحث">' +
+        (chips ? '<div class="sup-chips" role="group" aria-label="تصفية">' + chips.map(([key, label, n]) =>
+          '<button type="button" data-sup-filter="' + key + '" aria-pressed="' + (current.filter === key) + '">' + escapeHtml(label) +
+          (n != null ? ' <em>' + n + '</em>' : '') + '</button>').join('') + '</div>' : '') + '</div><div class="sup-list"></div>';
+    }
+    // كل قسم بيسجّل دالة عرض القائمة، والبحث والفلاتر بيعيدوا رسم القائمة بس من غير تحميل
+    function mount(body, html, render) {
+      body.innerHTML = html;
+      current.view = { render: () => { const list = body.querySelector('.sup-list'); if (list) list.innerHTML = render(); } };
+      current.view.render();
+    }
+    function more(total) {
+      return total > current.shown ? '<button type="button" class="btn btn-ghost btn-block sup-more" data-sup-more>عرض المزيد (' + (total - current.shown) + ')</button>' : '';
+    }
+    function badge(label, cls) { return '<span class="st ' + cls + '">' + escapeHtml(label) + '</span>'; }
+    function button(label, attrs, cls) { return '<button type="button" class="btn ' + (cls || 'btn-ghost') + ' btn-sm" ' + attrs + '>' + escapeHtml(label) + '</button>'; }
+    function waLinkBtn(mobile, text, label) { return mobile ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(wa(mobile, text)) + '">' + escapeHtml(label || 'واتساب') + '</a>' : ''; }
+    function dayOf(ts) { return ts ? format(ts) : '—'; }
+    function isLocked(p) { return (p.locked_until && new Date(p.locked_until) > new Date()) || (p.failed_logins || 0) >= 3; }
+    const accountState = { active: ['نشط', 'st-ok'], pending: ['قيد المراجعة', 'st-warn'], rejected: ['مرفوض', 'st-bad'], disabled: ['موقوف', 'st-off'] };
+    function issuesHtml(list, limit) {
+      const levelName = { high: ['عاجل', 'st-bad'], mid: ['مهم', 'st-warn'], low: ['متابعة', 'st-info'] };
+      const shown = limit ? list.slice(0, limit) : list;
+      return '<div class="issue-list">' + shown.map((it, i) =>
+        '<article class="issue issue-' + it.level + '"><div class="issue-head"><span class="st ' + levelName[it.level][1] + '">' + levelName[it.level][0] + '</span><h3>' + escapeHtml(it.title) + '</h3></div>' +
+        '<p>' + escapeHtml(it.detail) + '</p>' + (it.actions.length ? '<div class="support-actions">' + it.actions.map((a, j) => a.href
+          ? '<a class="btn ' + (a.wa ? 'btn-wa' : 'btn-ghost') + ' btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(a.href) + '">' + escapeHtml(a.label) + '</a>'
+          : '<button type="button" class="btn ' + (a.primary ? 'btn-gold' : 'btn-ghost') + ' btn-sm" data-fix="' + i + '-' + j + '">' + escapeHtml(a.label) + '</button>').join('') + '</div>' : '') + '</article>').join('') + '</div>';
+    }
+
+    /* ---------- الرئيسية: كل اللي محتاج إجراء النهارده ---------- */
+    async function overview(body) {
+      body.textContent = 'نفحص المنصة…';
+      const today = todayRiyadh();
+      const head = (table) => sb.from(table).select('id', { count: 'exact', head: true });
+      const [counts, found] = await Promise.all([
+        Promise.all([
+          head('registration_requests').eq('status', 'pending'),
+          head('salla_orders').eq('status', 'available'),
+          head('players').eq('status', 'active'),
+          head('subscriptions').lte('start_date', today).gte('end_date', today)
+        ]),
+        findProblems()
+      ]);
+      const n = i => counts[i].error ? '—' : counts[i].count ?? 0;
+      const { list, failed, pending, locked } = found;
+      current.issues = list;
+      setProblemCount(list.length, pending);
+      const stat = (go, label, value, tone) => '<button class="support-stat' + (tone ? ' tone-' + tone : '') + '" type="button" data-go="' + go + '"><span>' + label + '</span><b>' + value + '</b></button>';
+      const urgent = list.filter(it => it.level === 'high').length;
+      body.innerHTML = (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
+        '<h3 class="sup-h">محتاج إجراء</h3><div class="support-stats">' +
+        stat('registration:pending', 'طلبات مستنية التفعيل', n(0), n(0) ? 'warn' : '') +
+        stat('registration:waiting', 'طلبات ولي الأمر ما سجّلش', n(1), n(1) ? 'info' : '') +
+        stat('parents:locked', 'حسابات مقفولة', locked, locked ? 'bad' : '') +
+        stat('problems', 'المشاكل' + (urgent ? ' (' + urgent + ' عاجل)' : ''), list.length, urgent ? 'bad' : '') + '</div>' +
+        '<h3 class="sup-h">الأكاديمية</h3><div class="support-stats">' +
+        stat('parents:active', 'اللاعبون النشطون', n(2)) + stat('parents:active', 'الاشتراكات الجارية', n(3)) + '</div>' +
+        '<div class="sup-section"><div class="sup-section-head"><h3 class="sup-h">أهم المشاكل</h3>' + (list.length > 5 ? button('كل المشاكل (' + list.length + ')', 'data-area="problems"') : '') + '</div>' +
+        (list.length ? issuesHtml(list, 5) : '<p class="support-empty">مفيش مشاكل دلوقتي 👌</p>') + '</div>' +
+        '<div class="support-quick"><h3>إجراءات سريعة</h3><div class="support-actions">' +
+        button('مراجعة طلبات التسجيل', 'data-support-requests', 'btn-gold') + button('إصدار رمز تفعيل', 'data-create-invite') +
+        button('إضافة مشترك (لوحة المدرب)', 'data-open-coach="new"') + '</div></div>';
+    }
+
+    /* ---------- التسجيل: الطلب من إضافته لحد تفعيل ولي الأمر ---------- */
+    const stages = { waiting: ['مستني ولي الأمر يسجّل', 'st-warn'], pending: ['مستني التفعيل', 'st-info'], done: ['مفعّل', 'st-ok'], rejected: ['مرفوض', 'st-bad'] };
+    function stageOf(o) {
+      if (o.status === 'available') return 'waiting';
+      const s = o.request?.status;
+      return s === 'pending' ? 'pending' : s === 'rejected' ? 'rejected' : 'done';
+    }
+    async function registration(body) {
+      body.textContent = 'جاري التحميل…';
+      const res = await sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, request_id, order_items(id, player_id, amount), ' +
+        'request:registration_requests(id, status, reject_reason, parent_id, created_at, parent:profiles!registration_requests_parent_id_fkey(id, full_name, username, phone))')
+        .neq('kind', 'renewal').order('created_at', { ascending: false });
+      if (res.error) throw res.error;
+      const ids = [...new Set(res.data.flatMap(o => (o.order_items || []).map(i => i.player_id)).filter(Boolean))];
+      const kids = ids.length ? await sb.from('players').select('id, full_name').in('id', ids) : { data: [] };
+      const kidName = new Map((kids.data || []).map(k => [k.id, k.full_name]));
+      const orders = res.data.map(o => Object.assign(o, { stage: stageOf(o), kids: (o.order_items || []).map(i => kidName.get(i.player_id)).filter(Boolean) }));
+      current.orders = orders;
+      const count = key => orders.filter(o => o.stage === key).length;
+      if (!current.filter) current.filter = current.preset || (count('pending') ? 'pending' : 'all');
+      const chips = [['all', 'الكل', orders.length], ...Object.entries(stages).map(([k, [l]]) => [k, l, count(k)])];
+      mount(body, '<p class="support-note">الطلب بيضيفه المدرب بالمدة والمبلغ، وبعدين ولي الأمر يسجّل بيه، والدعم الفني يفعّل الحساب.</p>' +
+        toolbar('رقم الطلب أو الجوال أو اسم ولي الأمر أو الابن', chips), () => {
+        const list = orders.filter(o => (current.filter === 'all' || o.stage === current.filter) &&
+          matches(current.q, [o.order_no, o.phone, o.request?.parent?.full_name, ...o.kids]));
+        if (!list.length) return '<p class="support-empty">مفيش طلبات بالبحث ده.</p>';
+        return '<div class="sup-cards">' + list.slice(0, current.shown).map(o => {
+          const [label, cls] = stages[o.stage], its = o.order_items || [], par = o.request?.parent;
+          const total = its.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+          const mobile = phone(o.phone || '');
+          let actions = '';
+          if (o.stage === 'waiting') actions = (/^05\d{8}$/.test(mobile) ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(welcomeLink(o.order_no, mobile, its.length || 1)) + '">رسالة التسجيل</a>' : '') + button('حذف الطلب', 'data-order-delete="' + o.id + '"', 'btn-danger');
+          if (o.stage === 'pending') actions = button('مراجعة وتفعيل', 'data-support-requests', 'btn-gold');
+          if (par && viewAs) actions += button('فتح لوحة ولي الأمر', 'data-view-as="' + par.id + '"');
+          return '<article class="sup-card"><div class="sup-card-head"><b class="sup-order" dir="ltr">' + escapeHtml(o.order_no) + '</b>' + badge(labels[o.method] || '', 'st-off') + badge(label, cls) + '</div>' +
+            '<p class="sup-meta">' + (par ? '<b>' + escapeHtml(par.full_name || '') + '</b> · ' : '') + '<bdi dir="ltr">' + escapeHtml(o.phone || '—') + '</bdi> · ' +
+            its.length + (its.length === 1 ? ' ابن' : ' أبناء') + (total ? ' · ' + format(total, 'amount') : '') + ' · ' + dayOf(o.created_at) + '</p>' +
+            (o.kids.length ? '<p class="sup-meta">الأبناء: ' + escapeHtml(o.kids.join('، ')) + '</p>' : '') +
+            (o.stage === 'rejected' && o.request?.reject_reason ? '<p class="sup-meta bad">سبب الرفض: ' + escapeHtml(o.request.reject_reason) + '</p>' : '') +
+            (actions ? '<div class="support-actions">' + actions + '</div>' : '') + '</article>';
+        }).join('') + '</div>' + more(list.length);
+      });
+    }
+
+    /* ---------- أولياء الأمور: كل ولي أمر وأبناؤه واشتراكاتهم في كارت واحد ---------- */
+    function kidState(k) {
+      const today = todayRiyadh(), subs = (k.subscriptions || []).slice().sort((a, b) => a.end_date.localeCompare(b.end_date));
+      if (k.status === 'pending') return ['مستني المدرب', 'st-warn'];
+      if (k.status === 'archived') return ['مؤرشف', 'st-off'];
+      const cur = subs.find(s => s.start_date <= today && s.end_date >= today), next = subs.find(s => s.start_date > today), last = subs[subs.length - 1];
+      if (cur) { const left = Math.round((new Date(cur.end_date) - new Date(today)) / DAY); return [left <= 7 ? 'باقي ' + left + ' يوم' : 'نشط', left <= 7 ? 'st-warn' : 'st-ok']; }
+      if (next) return ['يبدأ ' + next.start_date.slice(5).split('-').reverse().join('/'), 'st-info'];
+      return last ? ['منتهي', 'st-bad'] : ['بدون اشتراك', 'st-off'];
+    }
+    async function parents(body) {
+      body.textContent = 'جاري التحميل…';
+      const [res, groups] = await Promise.all([
+        sb.from('profiles').select('id, full_name, username, phone, role, status, locked_until, failed_logins, last_login_at, created_at, must_complete_profile, ' +
+          'players!players_parent_id_fkey(id, full_name, status, group_id, subscriptions(start_date, end_date))').eq('role', 'parent').order('created_at', { ascending: false }).limit(2000),
+        sb.from('groups').select('id, name')
+      ]);
+      if (res.error) throw res.error;
+      const groupName = new Map((groups.data || []).map(g => [g.id, g.name]));
+      const rows = res.data;
+      current.rows = rows;
+      const test = { all: () => true, active: p => p.status === 'active', pending: p => p.status === 'pending', rejected: p => p.status === 'rejected', disabled: p => p.status === 'disabled', locked: isLocked };
+      if (!current.filter) current.filter = current.preset && test[current.preset] ? current.preset : 'all';
+      const chips = [['all', 'الكل'], ['active', 'نشط'], ['pending', 'قيد المراجعة'], ['rejected', 'مرفوض'], ['disabled', 'موقوف'], ['locked', 'مقفول']]
+        .map(([k, l]) => [k, l, rows.filter(test[k]).length]);
+      mount(body, toolbar('اسم ولي الأمر أو الجوال أو اسم الابن', chips), () => {
+        const list = rows.filter(p => test[current.filter](p) && matches(current.q, [p.full_name, p.username, p.phone, ...(p.players || []).map(k => k.full_name)]));
+        if (!list.length) return '<p class="support-empty">مفيش أولياء أمور بالبحث ده.</p>';
+        return '<div class="sup-cards">' + list.slice(0, current.shown).map(p => {
+          const [label, cls] = accountState[p.status] || ['—', 'st-off'], mobile = mobileOf(p), kids = p.players || [];
+          return '<article class="sup-card"><div class="sup-card-head"><span class="avatar">' + escapeHtml((p.full_name || '؟').charAt(0)) + '</span>' +
+            '<div class="sup-who"><b>' + escapeHtml(p.full_name || '—') + '</b><bdi dir="ltr">' + escapeHtml(p.username) + '</bdi></div>' + badge(label, cls) +
+            (isLocked(p) ? badge('مقفول', 'st-bad') : '') + '</div>' +
+            (kids.length ? '<ul class="sup-kids">' + kids.map(k => { const [kl, kc] = kidState(k);
+              return '<li><b>' + escapeHtml(k.full_name) + '</b><span>' + escapeHtml(groupName.get(k.group_id) || 'بدون مجموعة') + '</span>' + badge(kl, kc) + '</li>'; }).join('') + '</ul>'
+              : '<p class="sup-meta">ما أضافش أبناء لسه.</p>') +
+            '<p class="sup-meta">آخر دخول: ' + dayOf(p.last_login_at) + ' · الحساب من ' + dayOf(p.created_at) + '</p>' +
+            '<div class="support-actions">' + (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') +
+            waLinkBtn(mobile, 'أهلًا ' + (p.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم.') + button('إجراءات الحساب', 'data-profile="' + p.id + '"') + '</div></article>';
+        }).join('') + '</div>' + more(list.length);
+      });
+    }
+
+    /* ---------- الطاقم: المدربين والمشرفين والدعم، ورموز التفعيل ---------- */
+    async function staffView(body) {
+      body.textContent = 'جاري التحميل…';
+      const [people, codes, perms, groups] = await Promise.all([
+        sb.from('profiles').select('id, full_name, username, phone, role, status, locked_until, failed_logins, last_login_at, created_at').in('role', ['coach', 'super_admin', 'support']).order('full_name'),
+        sb.from('activation_codes').select(selectedFields('activation_codes')).is('used_at', null).is('revoked_at', null).order('created_at', { ascending: false }),
+        sb.from('staff_permissions').select('user_id, section'),
+        sb.from('groups').select('id, name, coach_id').eq('is_active', true)
+      ]);
+      if (people.error) throw people.error;
+      const rows = people.data;
+      current.rows = rows;
+      current.codes = codes.data || [];
+      const roles = [['coach', 'المدربين'], ['super_admin', 'المشرفين'], ['support', 'الدعم الفني']];
+      if (!current.filter) current.filter = 'all';
+      const chips = [['all', 'الكل', rows.length], ...roles.map(([k, l]) => [k, l, rows.filter(p => p.role === k).length]), ['codes', 'رموز التفعيل', current.codes.length]];
+      mount(body, toolbar('الاسم أو اسم المستخدم', chips), () => {
+        const codeList = current.codes.filter(c => matches(current.q, [c.label]));
+        const codesHtml = '<section class="sup-section"><div class="sup-section-head"><h3 class="sup-h">رموز تفعيل ما اتستخدمتش</h3>' + button('إصدار رمز تفعيل', 'data-create-invite', 'btn-gold') + '</div>' +
+          (codeList.length ? '<div class="sup-cards">' + codeList.map(c => { const [l, cls] = inviteState(c);
+            return '<article class="sup-card"><div class="sup-card-head"><div class="sup-who"><b>' + escapeHtml(c.label) + '</b><span>' + escapeHtml(labels[c.role] || c.role) + '</span></div>' + badge(l, cls) + '</div>' +
+              '<p class="sup-meta">ينتهي ' + dayOf(c.expires_at) + (c.sections && c.sections.length ? ' · الأقسام: ' + escapeHtml(format(c.sections)) : '') + '</p>' +
+              (c.role !== 'support' ? '<div class="support-actions">' + button('استبدال الرمز', 'data-code="' + c.id + ':replace"') + button('إلغاء الرمز', 'data-code="' + c.id + ':revoke"', 'btn-danger') + '</div>' : '') + '</article>';
+          }).join('') + '</div>' : '<p class="support-empty">مفيش رموز مفتوحة.</p>') + '</section>';
+        if (current.filter === 'codes') return codesHtml;
+        const shownRoles = roles.filter(([k]) => current.filter === 'all' || current.filter === k);
+        return shownRoles.map(([key, title]) => {
+          const list = rows.filter(p => p.role === key && matches(current.q, [p.full_name, p.username, p.phone]));
+          if (!list.length) return '';
+          return '<section class="sup-section"><h3 class="sup-h">' + title + ' <span class="muted">(' + list.length + ')</span></h3><div class="sup-cards">' + list.map(p => {
+            const [label, cls] = accountState[p.status] || ['—', 'st-off'];
+            const coached = (groups.data || []).filter(g => g.coach_id === p.id).map(g => g.name).join('، ');
+            const extra = key === 'coach' ? 'المجموعات: ' + (coached || 'مفيش')
+              : key === 'super_admin' ? 'الأقسام: ' + ((perms.data || []).filter(x => x.user_id === p.id).map(x => labels[x.section] || x.section).join('، ') || 'مفيش') : '';
+            const own = p.role === 'support';
+            return '<article class="sup-card"><div class="sup-card-head"><span class="avatar">' + escapeHtml((p.full_name || '؟').charAt(0)) + '</span>' +
+              '<div class="sup-who"><b>' + escapeHtml(p.full_name || '—') + '</b><bdi dir="ltr">' + escapeHtml(p.username) + '</bdi></div>' + badge(label, cls) + (isLocked(p) ? badge('مقفول', 'st-bad') : '') + '</div>' +
+              (extra ? '<p class="sup-meta">' + escapeHtml(extra) + '</p>' : '') + '<p class="sup-meta">آخر دخول: ' + dayOf(p.last_login_at) + '</p>' +
+              (own ? '' : '<div class="support-actions">' + (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') + button('إجراءات الحساب', 'data-profile="' + p.id + '"') + '</div>') + '</article>';
+          }).join('') + '</div></section>';
+        }).join('') + (current.filter === 'all' ? codesHtml : '') || '<p class="support-empty">مفيش نتائج.</p>';
+      });
+    }
+    const viewFns = { overview, registration, parents, staff: staffView };
 
     async function linkedNames(rows) {
       const lookup = {};
@@ -236,34 +422,43 @@
       const version = ++current.version;
       current.rows = [];
       current.names = {};
+      if (area === 'records') area = current.lastRaw || 'salla_orders';
+      if (!views.has(area) && !areas[area]) area = 'overview';
       if (area !== current.area) {
         current.search = '';
         current.profileField = 'full_name';
         current.page = 0;
+        current.q = '';
+        current.filter = '';
+        current.shown = 40;
       }
+      current.view = null;
       current.area = area;
-      for (const button of shell.querySelectorAll('.support-sidebar [data-area]')) {
-        if (button.dataset.area === area) button.setAttribute('aria-current', 'page');
+      const navKey = views.has(area) ? area : 'records';
+      for (const button of shell.querySelectorAll('.support-sidebar [data-nav]')) {
+        if (button.dataset.nav === navKey) button.setAttribute('aria-current', 'page');
         else button.removeAttribute('aria-current');
       }
       let body;
-      if (area === 'problems' || area === 'pricing') {
-        body = heading(areas[area][0]);
-        try { await (area === 'problems' ? problems(body) : pricing(body)); }
+      if (views.has(area)) {
+        const actions = area === 'registration' ? '<button type="button" class="btn btn-gold btn-sm" data-support-requests>مراجعة طلبات التسجيل</button>'
+          : area === 'staff' ? '<button type="button" class="btn btn-gold btn-sm" data-create-invite>إصدار رمز تفعيل</button>' : '';
+        body = heading(areas[area] ? areas[area][0] : 'الرئيسية', actions);
+        try { await (viewFns[area] || (area === 'problems' ? problems : pricing))(body); }
         catch (error) { console.error(error); if (version === current.version) body.textContent = 'تعذّر تحميل هذا القسم. جرّب التحديث.'; }
+        current.preset = '';
         return;
       }
-      if (area === 'overview') {
-        body = heading('نظرة عامة');
-        try { await overview(body); }
-        catch { body.textContent = 'تعذّر تحميل نظرة عامة.'; }
-        return;
-      }
+      current.lastRaw = area;
       const [title, order, searchKey] = areas[area];
       let action = '';
       if (area === 'activation_codes') action = '<button type="button" class="btn btn-gold btn-sm" data-create-invite>إصدار رمز تفعيل</button>';
       if (area === 'registration_requests') action = '<button type="button" class="btn btn-gold btn-sm" data-support-requests>مراجعة الطلبات</button>';
-      body = heading(title, action);
+      body = heading('السجلات المتقدمة', action);
+      // الجداول الخام: تختار الجدول من القائمة بدل 21 زرار في الجنب
+      body.insertAdjacentHTML('beforebegin', '<form class="support-search records-pick"><label for="records-table">الجدول</label><div><select id="records-table" data-records-pick>' +
+        navigation.map(([label, items]) => '<optgroup label="' + label + '">' + items.map(key => '<option value="' + key + '"' + (key === area ? ' selected' : '') + '>' + areas[key][0] + '</option>').join('') + '</optgroup>').join('') +
+        '</select></div><p class="support-note">بيانات المنصة زي ما هي في قاعدة البيانات، للمراجعة والتدقيق. الشغل اليومي في الأقسام اللي فوق.</p></form>');
       if (area === 'salla_orders') {
         body.insertAdjacentHTML('beforebegin', '<p class="support-note salla-note">الطلبات بيضيفها المدرب من لوحته بالمدة والمبلغ لكل ابن. هنا تتابع تسجيل أولياء الأمور وتبعت لهم رسالة التسجيل. ولو محتاج تضيف طلب بنفسك:' +
           ' <button type="button" class="btn btn-ghost btn-sm" data-open-coach="new">افتح «المشتركين الجدد»</button></p>');
@@ -312,28 +507,33 @@
       dialog.innerHTML = '<header><h2 id="support-dialog-title">' + title + '</h2><button class="btn btn-ghost btn-sm" type="button" data-dialog-close>إغلاق</button></header>' + inner;
       if (!dialog.open) dialog.showModal();
     }
-    function details(row) {
-      const fields = areas[current.area][3];
+    function details(row, area = current.area) {
+      const fields = areas[area][3];
       let actions = '';
-      if (current.area === 'activation_codes' && !row.used_at && !row.revoked_at && row.role !== 'support') {
+      if (area === 'activation_codes' && !row.used_at && !row.revoked_at && row.role !== 'support') {
         actions = '<button type="button" class="btn btn-ghost btn-sm" data-invite-action="replace">استبدال الدعوة</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-invite-action="revoke">إلغاء الدعوة</button>';
       }
-      if (current.area === 'profiles' && row.role !== 'support' && row.id !== profile.id) {
+      if (area === 'profiles' && row.role !== 'support' && row.id !== profile.id) {
         const items = row.status === 'disabled' ? ['restore'] : ['suspend', 'sessions', 'recovery'];
         if (row.failed_logins || row.locked_until) items.push('unlock');
         actions = items.map(action => '<button class="btn btn-ghost btn-sm" type="button" data-account-action="' +
           action + '">' + accountActions[action][0] + '</button>').join('');
       }
-      if (current.area === 'profiles' && row.role !== 'support' && viewAs) {
+      if (area === 'profiles' && row.role !== 'support' && viewAs) {
         actions = '<button class="btn btn-gold btn-sm" type="button" data-view-as="' + row.id + '">فتح لوحته</button>' + actions;
       }
-      if (current.area === 'salla_orders' && row.status === 'available') {
+      if (area === 'salla_orders' && row.status === 'available') {
         actions = '<button class="btn btn-danger btn-sm" type="button" data-salla-delete>حذف الطلب</button>';
       }
-      showDialog('تفاصيل السجل', '<dl class="support-details">' + Object.entries(fields).map(([key, name]) =>
+      showDialog(area === 'profiles' ? 'حساب ' + escapeHtml(row.full_name || row.username) : 'تفاصيل السجل', '<dl class="support-details">' + Object.entries(fields).map(([key, name]) =>
         '<div><dt>' + name + '</dt><dd>' + cell(row, key) + '</dd></div>').join('') + '</dl>' +
         (actions ? '<div class="support-actions">' + actions + '</div>' : ''));
+    }
+    function confirmOrderDelete(row) {
+      showDialog('حذف الطلب', '<form class="support-form" data-command="salla_delete" data-target="' + row.id + '">' +
+        '<p>يُحذف الطلب <b dir="ltr">' + escapeHtml(row.order_no) + '</b> ومبالغه من المالية، وما يقدر أحد يسجّل به بعد كذا.</p>' +
+        '<p role="alert" class="form-error"></p><button class="btn btn-danger">حذف الطلب</button></form>');
     }
     function inviteForm() {
       showDialog('إصدار رمز تفعيل', '<form class="support-form" data-command="create"><label for="invite-label">اسم صاحب الدعوة</label>' +
@@ -479,27 +679,23 @@
       }
       const order = { high: 0, mid: 1, low: 2 };
       list.sort((a, b) => order[a.level] - order[b.level]);
-      return { list, failed: failed.length, pending: pendingReqs.length };
+      const lockedCount = locked.filter(p => p.role !== 'support' && p.locked_until && new Date(p.locked_until) > new Date()).length;
+      return { list, failed: failed.length, pending: pendingReqs.length, locked: lockedCount };
     }
 
     function setProblemCount(n, pending) {
       const button = shell.querySelector('.support-sidebar [data-area="problems"]');
       if (button) button.innerHTML = 'المشاكل' + (n ? ' <em class="support-count">' + n + '</em>' : '');
-      const reqButton = shell.querySelector('.support-sidebar [data-area="registration_requests"]');
-      if (reqButton && pending !== undefined) reqButton.innerHTML = 'طلبات التسجيل' + (pending ? ' <em class="support-count">' + pending + '</em>' : '');
+      const reqButton = shell.querySelector('.support-sidebar [data-area="registration"]');
+      if (reqButton && pending !== undefined) reqButton.innerHTML = 'التسجيل' + (pending ? ' <em class="support-count">' + pending + '</em>' : '');
     }
     async function problems(body) {
       body.textContent = 'نفحص المنصة…';
       const { list, failed, pending } = await findProblems();
       current.issues = list;
       setProblemCount(list.length, pending);
-      const levelName = { high: ['عاجل', 'st-bad'], mid: ['مهم', 'st-warn'], low: ['متابعة', 'st-info'] };
       body.innerHTML = (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
-        (list.length ? '<p class="support-note">' + list.length + (list.length === 1 ? ' مشكلة' : ' مشاكل') + '. كل مشكلة جنبها الحل، ولما تتحل تختفي بعد «تحديث».</p><div class="issue-list">' + list.map((it, i) =>
-          '<article class="issue issue-' + it.level + '"><div class="issue-head"><span class="st ' + levelName[it.level][1] + '">' + levelName[it.level][0] + '</span><h3>' + escapeHtml(it.title) + '</h3></div>' +
-          '<p>' + escapeHtml(it.detail) + '</p>' + (it.actions.length ? '<div class="support-actions">' + it.actions.map((a, j) => a.href
-            ? '<a class="btn ' + (a.wa ? 'btn-wa' : 'btn-ghost') + ' btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(a.href) + '">' + escapeHtml(a.label) + '</a>'
-            : '<button type="button" class="btn ' + (a.primary ? 'btn-gold' : 'btn-ghost') + ' btn-sm" data-fix="' + i + '-' + j + '">' + escapeHtml(a.label) + '</button>').join('') + '</div>' : '') + '</article>').join('') + '</div>'
+        (list.length ? '<p class="support-note">' + list.length + (list.length === 1 ? ' مشكلة' : ' مشاكل') + '. كل مشكلة جنبها الحل، ولما تتحل تختفي بعد «تحديث».</p>' + issuesHtml(list)
           : '<p class="support-empty">مفيش مشاكل دلوقتي 👌</p>');
     }
     async function dismissMiss(order) {
@@ -556,9 +752,35 @@
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-dialog-close')) { if (!current.pending) dialog.close(); return; }
-      // «طلبات التسجيل» تفتح شاشة المراجعة (التفعيل والرفض)، مش جدول السجلات
-      if (button.dataset.area === 'registration_requests') {
-        requests().catch(() => { open({ sb, profile, root, toast, requests, newPlayers, viewAs, coach }); toast('تعذر تحميل الطلبات'); });
+      if (button.dataset.go) {
+        const [target, preset] = button.dataset.go.split(':');
+        current.preset = preset || '';
+        current.filter = '';
+        if (target === current.area) load(); else go(target);
+        return;
+      }
+      if (button.dataset.supFilter) {
+        current.filter = button.dataset.supFilter;
+        current.shown = 40;
+        for (const chip of shell.querySelectorAll('[data-sup-filter]')) chip.setAttribute('aria-pressed', chip === button);
+        current.view?.render();
+        return;
+      }
+      if (button.hasAttribute('data-sup-more')) { current.shown += 40; current.view?.render(); return; }
+      if (button.dataset.profile) {
+        detailRow = current.rows.find(row => row.id === button.dataset.profile);
+        if (detailRow) details(detailRow, 'profiles');
+        return;
+      }
+      if (button.dataset.code) {
+        const [id, action] = button.dataset.code.split(':');
+        detailRow = (current.codes || []).find(row => row.id === id);
+        if (detailRow) inviteConfirmation(detailRow, action);
+        return;
+      }
+      if (button.dataset.orderDelete) {
+        detailRow = (current.orders || []).find(row => row.id === button.dataset.orderDelete);
+        if (detailRow) confirmOrderDelete(detailRow);
         return;
       }
       if (button.dataset.openCoach && coach) { coach(button.dataset.openCoach); return; }
@@ -595,11 +817,7 @@
           field.focus();
         }, () => { field.focus(); toast('ما قدرنا نقرأ الحافظة. اضغط مطوّلًا على الخانة واختر لصق'); });
       }
-      if (button.hasAttribute('data-salla-delete') && detailRow) {
-        showDialog('حذف الطلب', '<form class="support-form" data-command="salla_delete" data-target="' + detailRow.id + '">' +
-          '<p>يُحذف الطلب <b dir="ltr">' + escapeHtml(detailRow.order_no) + '</b> ومبالغه من المالية، وما يقدر أحد يسجّل به بعد كذا.</p>' +
-          '<p role="alert" class="form-error"></p><button class="btn btn-danger">حذف الطلب</button></form>');
-      }
+      if (button.hasAttribute('data-salla-delete') && detailRow) confirmOrderDelete(detailRow);
       if (button.hasAttribute('data-support-copy')) {
         const field = dialog.querySelector('#support-secret');
         navigator.clipboard.writeText(field.value).then(() => toast('تم النسخ'), () => { field.focus(); field.select(); });
@@ -607,17 +825,25 @@
     });
     // اللصق من رسالة سلة: نترك الأرقام بس، ولو فيها أرقام عربية نحوّلها
     shell.addEventListener('input', event => {
+      if (event.target.matches('[data-sup-q]')) {
+        current.q = event.target.value;
+        current.shown = 40;
+        current.view?.render();
+        return;
+      }
       if (event.target.id === 'salla-number') {
         const clean = digits(event.target.value);
         if (clean !== event.target.value) event.target.value = clean;
       }
     });
     shell.addEventListener('change', event => {
+      if (event.target.matches('[data-records-pick]')) { go(event.target.value); return; }
       if (event.target.id === 'invite-role') dialog.querySelector('#invite-sections').hidden = event.target.value !== 'super_admin';
     });
     shell.addEventListener('submit', async event => {
       const form = event.target;
       event.preventDefault();
+      if (form.classList.contains('records-pick')) return;
       const input = new FormData(form);
       if (form.id === 'support-search') {
         current.search = String(input.get('query')).trim();
@@ -707,7 +933,7 @@
       }
     });
     findProblems().then(r => setProblemCount(r.list.length, r.pending), () => {});
-    return load(startArea === 'overview' || areas[startArea] ? startArea : 'overview');
+    return load(startArea || 'overview');
   }
 
   window.AZM_SUPPORT = { open };
