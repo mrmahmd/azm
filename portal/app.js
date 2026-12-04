@@ -336,24 +336,6 @@
     if (!mine) return false;
     try { return localStorage.getItem(seenKey(p.id)) !== mine.id; } catch (e) { return false; }
   }
-  function viewParentHome(players, reports) {
-    var list = players.map(function (p) {
-      var g = p.groups, sp = subParts(p), fresh = !sp.pending && newReport(p, reports);
-      var top = '<div class="prow-top"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h4>' + esc(p.full_name) + (fresh ? ' <span class="st st-info new-report">تقرير جديد</span>' : '') + '</h4><p class="muted">' + esc(g ? 'مجموعة ' + g.name : '') + '</p></div>';
-      if (sp.pending) {
-        return '<article class="prow">' + top + sp.badge + '</div>' +
-          '<p class="muted sub-wait">المدرب يحدد مجموعة ' + esc(p.full_name.split(' ')[0]) + ' ومدة اشتراكه ومواعيد الحصص، وتظهر هنا أول ما يخلص.</p></article>';
-      }
-      return '<article class="prow">' + top + sp.badge + '</div>' + sp.dl + sp.note +
-        '<button type="button" class="btn btn-ghost btn-block kid-open" data-kid-open="' + p.id + '">الحضور والتقارير والإعلانات ←</button></article>';
-    }).join('');
-    var hasSub = players.some(function (p) { return p.status === 'active'; });
-    return card(head(null, '', 'أهلًا ' + esc(profile.full_name.split(' ')[0] || ''), 'تفاصيل اشتراك أبنائك ومواعيد الحصص.') +
-      '<div class="kids-list">' + (list || '<p class="empty">لا يوجد لاعبون بعد.</p>') + '</div>' +
-      (hasSub ? '<a class="venue-box" href="' + MAP_URL + '" target="_blank" rel="noopener"><span>مكان التدريب</span><b>' + VENUE + '</b><em>افتح الموقع في الخرائط ←</em></a>' : '') +
-      '<a class="btn btn-wa btn-block" style="margin-top:16px" href="' + WA + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a>' + logoutLink());
-  }
-
   /* ---------- صفحة الابن: الاشتراك والمواعيد والحضور والتقرير الشهري والإعلانات ---------- */
   var SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
   var ATT_NAMES = { present: ['حاضر', 'st-ok'], absent: ['غايب', 'st-bad'], excused: ['بعذر', 'st-warn'] };
@@ -374,7 +356,7 @@
       (r.to_improve ? '<div class="coach-note"><small>محتاج يتحسن فيه</small>' + esc(r.to_improve) + '</div>' : '') +
       (r.next_goal ? '<div class="coach-note"><small>هدف الشهر الجاي</small>' + esc(r.next_goal) + '</div>' : '');
   }
-  function viewKid(p, data) {
+  function kidSectionsHtml(p, data) {
     var g = p.groups, sp = subParts(p), t = iso(new Date()), month = t.slice(0, 7);
     // الحضور: كل حصص المجموعة المتسجّلة، مع حالة الابن في كل حصة
     var marks = {}; data.attendance.forEach(function (a) { marks[a.session_id] = a.status; });
@@ -400,18 +382,14 @@
     var nw = '<section class="kid-sec"><h3>إعلانات الأكاديمية</h3>' + (news.length ? '<ul class="news">' + news.slice(0, 8).map(function (n) {
       return '<li><b>' + esc(n.title) + '</b><p class="news-body">' + esc(n.body) + '</p><span>' + fmt(n.created_at.slice(0, 10)) + (n.group_id ? ' · لمجموعة ' + esc(g ? g.name : '') : ' · لكل الأكاديمية') + '</span></li>';
     }).join('') + '</ul>' : '<p class="muted">مفيش إعلانات دلوقتي.</p>') + '</section>';
-    return '<div class="auth"><div class="auth-card kid-page"><button type="button" class="btn btn-ghost btn-sm kid-back" data-kid-back>→ أبنائي</button>' +
-      '<div class="prow-top kid-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h1>' + esc(p.full_name) + '</h1><p class="muted">' + esc(g ? 'مجموعة ' + g.name : '') + '</p></div>' + sp.badge + '</div>' +
-      '<section class="kid-sec"><h3>الاشتراك والمواعيد</h3>' + (sp.dl || '') + (sp.note || '') + '<a class="venue-box" href="' + MAP_URL + '" target="_blank" rel="noopener"><span>مكان التدريب</span><b>' + VENUE + '</b><em>افتح الموقع في الخرائط ←</em></a></section>' +
-      att + rep + nw + '<a class="btn btn-wa btn-block" style="margin-top:16px" href="' + WA + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a></div></div>';
+    return '<div class="pp-kid-secs">' + att + rep + nw + '</div>';
   }
-  function openKid(id, fromHistory) {
-    if (!fromHistory) navPush({ kind: 'kid', id: id });
-    loadingView();
+  // الحضور والتقرير الشهري والإعلانات لابن واحد (تعرضها لوحة ولي الأمر في parent.js)
+  function kidSections(id, markSeen) {
     var since = new Date(); since.setDate(since.getDate() - 75);
     return sb.from('players').select('id, full_name, status, group_id, groups(name, group_slots(weekday, start_time, end_time)), subscriptions(plan, start_date, end_date)').eq('id', id).eq('parent_id', profile.id).maybeSingle().then(function (r) {
       if (r.error) throw r.error;
-      if (!r.data) return routeProfile();
+      if (!r.data) return '<p class="empty">الابن ده مش موجود.</p>';
       var p = r.data;
       return Promise.all([
         p.group_id ? sb.from('sessions').select('id, date, start_time, is_cancelled').eq('group_id', p.group_id).gte('date', iso(since)).lte('date', iso(new Date())).order('date', { ascending: false }) : Promise.resolve({ data: [] }),
@@ -421,20 +399,16 @@
       ]).then(function (q) {
         for (var i = 0; i < q.length; i++) if (q[i].error) throw q[i].error;
         var sessions = q[0].data.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : (a.start_time < b.start_time ? 1 : -1); });
-        show(viewKid(p, { sessions: sessions, attendance: q[1].data, reports: q[2].data, news: q[3].data }));
         // الدعم الفني لما يشاهد اللوحة ما يشيلش علامة «تقرير جديد» عن ولي الأمر
-        if (q[2].data[0] && !viewing) { try { localStorage.setItem(seenKey(id), q[2].data[0].id); } catch (e) { /* التخزين مقفول */ } }
+        if (q[2].data[0] && markSeen && !viewing) { try { localStorage.setItem(seenKey(id), q[2].data[0].id); } catch (e) { /* التخزين مقفول */ } }
+        return kidSectionsHtml(p, { sessions: sessions, attendance: q[1].data, reports: q[2].data, news: q[3].data });
       });
-    }).catch(function (e) { console.error(e); show(card(head(null, '', 'تعذّر التحميل', friendly(e)) + '<button class="btn btn-gold btn-block" data-retry>حاول مرة ثانية</button>')); });
+    });
   }
-  document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-kid-open], [data-kid-back]');
-    if (!t || !profile) return;
-    e.preventDefault();
-    if (t.dataset.kidOpen) openKid(t.dataset.kidOpen);
-    else if (history.state && history.state.azm && history.state.azm.kind === 'kid') history.back();
-    else { navPush({ kind: 'home' }); routeProfile(); }
-  });
+  // لوحة ولي الأمر الكاملة في parent.js
+  function openParent(section, kid) {
+    return window.AZM_PARENT.open({ sb: sb, profile: profile, root: $('app'), ui: UI, section: section, kid: kid, viewing: !!viewing });
+  }
 
   /* ---------- الدعم الفني: فتح لوحة أي مستخدم ----------
      الدعم يفضل داخل بحسابه، والمنصة تعرض لوحة الشخص زي ما هو شايفها.
@@ -484,7 +458,8 @@
     if (st.kind === 'staff' && profile.role === 'support') return st.view === 'new' ? openCoach('alerts') : loadCoachRequests();
     if (st.kind === 'super' && profile.role === 'super_admin' && window.AZM_SUPERVISOR) return window.AZM_SUPERVISOR.open({ sb: sb, profile: profile, root: $('app'), tab: st.tab });
     if (st.kind === 'support' && profile.role === 'support') return openSupport(st.area);
-    if (st.kind === 'kid' && profile.role === 'parent' && profile.status === 'active' && st.id) return openKid(st.id, true);
+    if (st.kind === 'parent' && profile.role === 'parent' && profile.status === 'active') return openParent(st.section, st.kid);
+    if (st.kind === 'kid' && profile.role === 'parent' && profile.status === 'active' && st.id) return openParent('progress', st.id);
     return routeProfile();
   }
   window.addEventListener('popstate', function (e) { restoreState(e.state && e.state.azm); });
@@ -540,17 +515,7 @@
         show(viewStaffHome()); return;
       }
       if (profile.status === 'disabled') { show(card(head(null, '', 'الحساب معطّل', 'تواصل مع الأكاديمية لإعادة تفعيله.') + '<a class="btn btn-wa btn-block" href="' + WA + '" target="_blank" rel="noopener">تواصل معنا</a>' + logoutLink())); return; }
-      if (profile.status === 'active') {
-        return sb.from('players').select('id, full_name, status, group_id, groups(name, group_slots(weekday, start_time, end_time)), subscriptions(plan, start_date, end_date)').eq('parent_id', profile.id).neq('status', 'archived').order('created_at').then(function (p) {
-          if (p.error) throw p.error;
-          var ids = p.data.map(function (x) { return x.id; });
-          var reps = ids.length ? sb.from('monthly_reports').select('id, player_id, month').in('player_id', ids).eq('status', 'published') : Promise.resolve({ data: [] });
-          return reps.then(function (r) {
-            // لو التقارير ما اتحمّلتش نعرض الصفحة من غير علامة «تقرير جديد»
-            show(viewParentHome(p.data, r.error ? [] : r.data));
-          });
-        });
-      }
+      if (profile.status === 'active') return openParent();
       // قيد المراجعة أو مرفوض: نشوف آخر طلب
       return sb.from('registration_requests').select('id, status, salla_order_no, payment_method, reject_reason, created_at, request_players(players(full_name))').eq('parent_id', profile.id).order('created_at', { ascending: false }).limit(1).then(function (q) {
         if (q.error) throw q.error;
@@ -926,7 +891,7 @@
   var UI = {
     esc: esc, toast: toast, busy: busy, friendly: friendly, modal: modal, closeModal: closeModal, waModal: waModal, waLink: waLink,
     iso: iso, fmt: fmt, ageOf: ageOf, slotsText: slotsText, t12: t12, validPhone: validPhone, normPhone: normPhone, toDigits: toDigits,
-    navPush: function (st) { navPush(st); }, LOGO: LOGO, ROLE_NAMES: ROLE_NAMES, PORTAL_URL: PORTAL_URL, VENUE: VENUE, MAP_URL: MAP_URL
+    navPush: function (st) { navPush(st); }, durationLabel: durationLabel, kidSections: kidSections, LOGO: LOGO, ROLE_NAMES: ROLE_NAMES, PORTAL_URL: PORTAL_URL, VENUE: VENUE, MAP_URL: MAP_URL
   };
 
   sb.auth.getSession().then(function (r) { session = r.data.session; render(); });

@@ -6,5 +6,8 @@ window.AZM_CONFIG = {
   supabaseKey: 'sb_publishable_gZqTYRHr82jw9ZcQ_LIzFw_IHO80x86',
   usernameDomain: '@users.azm.invalid',
   sallaUrl: 'https://salla.sa/sorog/أكاديمية-عزم/p235152384',
-  academyWhatsapp: '966537361173'
+  academyWhatsapp: '966537361173',
+  // الزي الرياضي: صفحة المنتج في سلة، ورقم الدعم الفني لمشاكل رقم الطلب
+  uniformUrl: 'https://salla.sa/sorog/الزي-الرياضي-أكاديمية-عزم/p281073959',
+  supportWhatsapp: '966552019074'
 };

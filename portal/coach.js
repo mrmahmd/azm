@@ -14,6 +14,7 @@
     ['attendance', 'الحضور', '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8.5 14.5l2.5 2.5 4.5-5"/>'],
     ['reports', 'التقارير الشهرية', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
     ['news', 'الإعلانات', '<path d="M3 11v3a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
+    ['uniforms', 'الزي', '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>'],
     ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>']
   ];
   const SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
@@ -69,19 +70,24 @@
     function dayAfter(s) { const p = s.split('-'); const d = new Date(+p[0], +p[1] - 1, +p[2] + 1); return U.iso(d); }
     function ageText(birth) { const a = U.ageOf(birth); return a == null ? '' : 'العمر ' + a + (a >= 3 && a <= 10 ? ' سنوات' : ' سنة'); }
     function badge(text, kind) { return '<span class="st st-' + kind + '">' + esc(text) + '</span>'; }
-    function wa(phone, text) { return U.validPhone(phone || '') ? U.waLink(phone, text) : null; }
+    // إرسال الرسائل لأولياء الأمور عند الدعم الفني بس، فالمدرب ما يشوفش أزرار الواتساب
+    function wa(phone, text) { return isSupport && U.validPhone(phone || '') ? U.waLink(phone, text) : null; }
+    function waModal(title, intro, phone, msg) { if (isSupport) U.waModal(title, intro, phone, msg); else U.toast(title + ' ✓ والدعم الفني هيبلّغ ولي الأمر'); }
 
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms] = await Promise.all([
         sb.from('groups').select('id, name, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
         sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status)').gte('date', since).order('date', { ascending: false }),
         sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
-        sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60)
+        sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
+        sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
+          .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false })
       ]);
+      if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
       const t = today();
       const mine = groups.data.filter(g => isSupport || g.coach_id === profile.id);
@@ -104,7 +110,7 @@
       const myPlayers = players.data.filter(p => p.status === 'active' && mineIds.has(p.group_id));
       const myNews = news.data.filter(n => isSupport || !n.group_id || mineIds.has(n.group_id));
       return { groups: mine, allGroups: groups.data, orders: orders.data, players: players.data, playerMap, items,
-        sessions: mySessions, reports: reports.data, news: myNews, myPlayers };
+        sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data };
     }
 
     function orderState(o) {
@@ -175,7 +181,7 @@
       const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length : 0;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
       const nav = SECTIONS.map(([key, label, path]) => {
-        const n = key === 'alerts' ? nAlerts : key === 'new' ? nNew : 0;
+        const n = key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : 0;
         return '<a href="#" data-coach-section="' + key + '"' + (st.section === key ? ' class="on" aria-current="page"' : '') + '>' + icon(path) + '<span>' + label + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>';
       }).join('') + (isSupport ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '');
       return '<div class="shell coach-shell"><aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة المدرب</span></div></div><nav aria-label="أقسام لوحة المدرب">' + nav + '</nav></aside>' +
@@ -273,7 +279,38 @@
         '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + money(monthTotal) + '</b><span>الشهر ده</span></div><div class="kpi" style="--c:var(--green)"><b>' + money(total) + '</b><span>الإجمالي</span></div></div>' +
         (rows.length ? '<div class="table-wrap"><table class="t c-table"><thead><tr><th>التاريخ</th><th>رقم الطلب</th><th>الطريقة</th><th>الابن</th><th>المدة</th><th>المبلغ</th></tr></thead><tbody>' +
           rows.map(i => '<tr><td>' + U.fmt(i.order.created_at.slice(0, 10)) + '</td><td class="num">' + esc(i.order.order_no) + '</td><td>' + esc(METHOD[i.order.method] || '') + (i.order.kind === 'renewal' ? ' · تجديد' : '') + '</td><td>' + esc(kidLabel(i, d)) + '</td><td>' + esc(MONTHS_LABEL[i.months] || '—') + '</td><td class="num">' + money(i.amount) + '</td></tr>').join('') +
-          '</tbody><tfoot><tr><td colspan="5">الإجمالي</td><td class="num">' + money(total) + '</td></tr></tfoot></table></div>' : '<p class="empty">مفيش دفعات لسه.</p>');
+          '</tbody><tfoot><tr><td colspan="5">الإجمالي</td><td class="num">' + money(total) + '</td></tr></tfoot></table></div>' : '<p class="empty">مفيش دفعات لسه.</p>') + uniFinance(d);
+    }
+    // مالية الزي: منفصلة عن الاشتراكات
+    function uniFinance(d) {
+      const rows = d.uniforms, total = rows.reduce((s, u) => s + Number(u.amount || 0), 0), month = today().slice(0, 7);
+      const monthTotal = rows.filter(u => (u.confirmed_at || '').slice(0, 7) === month).reduce((s, u) => s + Number(u.amount || 0), 0);
+      return '<section class="c-block"><h3>مبيعات الزي</h3><div class="kpis coach-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + money(monthTotal) + '</b><span>الشهر ده</span></div>' +
+        '<div class="kpi" style="--c:var(--green)"><b>' + money(total) + '</b><span>الإجمالي · ' + rows.length + ' قطعة</span></div></div>' +
+        (rows.length ? '<div class="table-wrap"><table class="t c-table"><thead><tr><th>تاريخ التأكيد</th><th>رقم الطلب</th><th>اللاعب</th><th>المقاس</th><th>الحالة</th><th>المبلغ</th></tr></thead><tbody>' +
+          rows.map(u => '<tr><td>' + (u.confirmed_at ? U.fmt(u.confirmed_at.slice(0, 10)) : '—') + '</td><td class="num">' + esc(u.order_no) + '</td><td>' + esc(u.player?.full_name || '') + '</td><td dir="ltr">' + esc(u.size) + '</td><td>' + (u.status === 'delivered' ? 'اتسلّم' : 'مستني التسليم') + '</td><td class="num">' + money(u.amount) + '</td></tr>').join('') +
+          '</tbody><tfoot><tr><td colspan="5">الإجمالي</td><td class="num">' + money(total) + '</td></tr></tfoot></table></div>' : '<p class="empty">مفيش زي مؤكد لسه.</p>') + '</section>';
+    }
+
+    /* ---------- الزي: المؤكد من الدعم الفني، والمدرب يسلّمه في الملعب ---------- */
+    const UNI_SIZES = ['XXXS', 'XXS', 'XS', 'S', 'M'];
+    function viewUniforms(d) {
+      const all = d.uniforms, waiting = all.filter(u => u.status === 'confirmed'), done = all.filter(u => u.status === 'delivered');
+      const f = st.uni || 'confirmed', list = f === 'all' ? all : all.filter(u => u.status === f);
+      const revenue = all.reduce((s, u) => s + Number(u.amount || 0), 0);
+      const g = id => (d.allGroups.find(x => x.id === id) || {}).name || 'بدون مجموعة';
+      return '<h2 class="page-title">الزي الرياضي</h2><p class="muted" style="margin-bottom:12px">الطلبات اللي الدعم الفني أكّدها. سلّم كل لاعب الزي بالمقاس المكتوب، ودوس «تم التسليم».</p>' +
+        '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + waiting.length + '</b><span>مستني التسليم</span></div><div class="kpi" style="--c:var(--green)"><b>' + done.length + '</b><span>اتسلّم</span></div>' +
+        '<div class="kpi" style="--c:var(--blue)"><b>' + money(revenue) + '</b><span>إيراد الزي (' + all.length + ' قطعة)</span></div></div>' +
+        (waiting.length ? '<section class="c-block"><h3>جهّز المقاسات دي</h3><div class="uni-prep">' + UNI_SIZES.map(sz => { const n = waiting.filter(u => u.size === sz).length; return '<span class="' + (n ? 'on' : '') + '"><b dir="ltr">' + sz + '</b><em>× ' + n + '</em></span>'; }).join('') + '</div></section>' : '') +
+        '<div class="chips" style="margin:16px 0 12px">' + [['confirmed', 'مستني التسليم', waiting.length], ['delivered', 'اتسلّم', done.length], ['all', 'الكل', all.length]].map(([k, l, n]) =>
+          '<button type="button" data-uni-filter="' + k + '"' + (f === k ? ' class="on"' : '') + '>' + l + ' ' + n + '</button>').join('') + '</div>' +
+        (list.length ? '<div class="c-list">' + list.map(u => '<article class="c-card"><div class="c-head"><span class="uni-size-big" dir="ltr">' + esc(u.size) + '</span><div><h3>' + esc(u.player?.full_name || '—') + '</h3>' +
+          '<p class="muted">' + esc(g(u.player?.group_id)) + ' · ولي الأمر ' + esc(u.parent?.full_name || '—') + ' · <span class="num" dir="ltr">' + esc(u.parent?.phone || u.parent?.username || '—') + '</span></p></div>' +
+          badge(u.status === 'delivered' ? 'اتسلّم' : 'مؤكد', u.status === 'delivered' ? 'ok' : 'info') + '</div>' +
+          '<p class="muted">رقم الطلب <b class="num">' + esc(u.order_no) + '</b> · المقاس <b>' + esc(u.size) + '</b> · اتأكد ' + (u.confirmed_at ? U.fmt(u.confirmed_at.slice(0, 10)) : '—') + (u.delivered_at ? ' · اتسلّم ' + U.fmt(u.delivered_at.slice(0, 10)) : '') + '</p>' +
+          '<div class="prow-actions">' + (u.status === 'confirmed' ? '<button type="button" class="btn btn-gold btn-sm" data-uni-deliver="' + u.id + ':1">✓ تم التسليم</button>' : '<button type="button" class="btn btn-ghost btn-sm" data-uni-deliver="' + u.id + ':0">إلغاء التسليم</button>') + '</div></article>').join('') + '</div>'
+          : '<p class="empty">' + (f === 'confirmed' ? 'مفيش زي مستني التسليم 👌' : 'مفيش طلبات هنا.') + '</p>');
     }
 
     /* ---------- الحضور ---------- */
@@ -388,7 +425,7 @@
           return '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) + '</h3><p class="muted">' + esc(g.name || '') + ' · ' + esc(attLine(att)) + '</p></div>' + badge(l, k) + '</div>' +
             (r && r.status === 'published' ? '<p class="muted">' + (r.notified_at ? '✓ اتبعت لولي الأمر' : 'لسه ما اتبعتش لولي الأمر') + '</p>' : '') +
             '<div class="prow-actions"><button type="button" class="btn ' + (r ? 'btn-ghost' : 'btn-gold') + ' btn-sm" data-coach-report="' + p.id + '">' + (r ? 'تعديل التقرير' : 'كتابة التقرير') + '</button>' +
-            (r && r.status === 'published' ? '<button type="button" class="btn btn-wa btn-sm" data-coach-report-wa="' + r.id + '">إرسال لولي الأمر</button>' : '') + '</div></article>';
+            (isSupport && r && r.status === 'published' ? '<button type="button" class="btn btn-wa btn-sm" data-coach-report-wa="' + r.id + '">إرسال لولي الأمر</button>' : '') + '</div></article>';
         }).join('') + '</div>' : '<p class="empty">مفيش لاعبين نشطين في مجموعاتك.</p>');
     }
     function reportText(p, r) {
@@ -459,7 +496,7 @@
           : '<p class="empty">لسه مفيش إعلانات.</p>') + '</section>';
     }
 
-    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, payments: viewPayments };
+    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments };
     function render() {
       root.innerHTML = shell(views[st.section](st.data));
       window.scrollTo(0, 0);
@@ -561,8 +598,9 @@
         const sum = items.reduce((s, i) => s + i.amount, 0);
         const done = U.modal('<h3>اتسجّل الطلب</h3><div class="c-number"><span>رقم الطلب</span><b class="num">' + esc(res.data.order_no) + '</b></div>' +
           '<p class="muted">' + items.length + (items.length === 1 ? ' ابن' : ' أبناء') + ' · ' + items.map(i => MONTHS_LABEL[i.months]).join(' و') + ' · إجمالي ' + money(sum) + '</p>' +
-          '<p class="muted">ظهر كمان عند الدعم الفني علشان يتابع تسجيل ولي الأمر. ابعت لولي الأمر رسالة التسجيل:</p><div class="wa-preview">' + esc(welcomeText(res.data.order_no, items.length)) + '</div>' +
-          '<div class="actions"><a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="' + esc(U.waLink(res.data.phone, welcomeText(res.data.order_no, items.length))) + '">أرسل عبر واتساب</a><button class="btn btn-ghost btn-block" type="button" data-close>تم</button></div>');
+          (isSupport ? '<p class="muted">ابعت لولي الأمر رسالة التسجيل:</p><div class="wa-preview">' + esc(welcomeText(res.data.order_no, items.length)) + '</div>' +
+            '<div class="actions"><a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="' + esc(U.waLink(res.data.phone, welcomeText(res.data.order_no, items.length))) + '">أرسل عبر واتساب</a><button class="btn btn-ghost btn-block" type="button" data-close>تم</button></div>'
+            : '<p class="muted">الطلب ظهر عند الدعم الفني، وهو اللي هيبعت لولي الأمر رسالة التسجيل.</p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-close>تمام</button></div>'));
         done.querySelector('.modal-box').classList.add('c-wide');
       });
     }
@@ -613,7 +651,7 @@
         U.closeModal(); await reload(true);
         const lines = chosen.map(c => { const i = ready.find(x => x.id === c.item), p = d.playerMap.get(i.player_id), g = d.groups.find(x => x.id === c.group) || {}; const sl = U.slotsText(g.group_slots);
           return p.full_name + ': مجموعة ' + (g.name || '') + '، من ' + U.fmt(i.start_date) + ' إلى ' + U.fmt(i.end_date) + (sl ? '. المواعيد: ' + sl : ''); });
-        U.waModal('بدأ الاشتراك', 'ابعت لولي الأمر تفاصيل المجموعة والمواعيد.', parent.phone || parent.username,
+        waModal('بدأ الاشتراك', 'ابعت لولي الأمر تفاصيل المجموعة والمواعيد.', parent.phone || parent.username,
           'أهلًا ' + (parent.full_name || '') + '،\nتم تسجيل ' + (chosen.length > 1 ? 'أبنائك' : 'ابنك') + ' في أكاديمية عزم:\n' + lines.join('\n') + '\nالمكان: ' + U.VENUE + ' ' + U.MAP_URL + '\nتفاصيل الاشتراك في حسابك: ' + U.PORTAL_URL);
       });
     }
@@ -642,7 +680,7 @@
         if (res.error) { err.textContent = /exists|duplicate/.test(res.error.message) ? 'رقم الطلب ده متسجّل قبل كده.' : U.friendly(res.error); return; }
         U.closeModal(); await reload(true);
         const phone = p.parent?.phone || p.parent?.username;
-        U.waModal('اتسجّل التجديد', 'ابعت لولي الأمر تأكيد التجديد.', phone,
+        waModal('اتسجّل التجديد', 'ابعت لولي الأمر تأكيد التجديد.', phone,
           'أهلًا ' + (p.parent?.full_name || '') + '،\nتم تجديد اشتراك ' + p.full_name + ' في أكاديمية عزم (' + MONTHS_LABEL[v.months] + ') من ' + U.fmt(v.start) + ' إلى ' + U.fmt(subEnd(v.start, v.months)) + '.\nرقم الطلب: ' + res.data.order_no + '\nشكرًا لثقتك 🌟');
       });
     }
@@ -651,10 +689,19 @@
     function go(section) { if (section !== st.section) U.navPush({ kind: 'coach', section }); st.section = section; render(); }
     root.onclick = async e => {
       const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
-        '[data-coach-att], [data-att-slot], [data-att-mark], [data-att-all], [data-att-save], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del]');
+        '[data-uni-deliver], [data-uni-filter], [data-coach-att], [data-att-slot], [data-att-mark], [data-att-all], [data-att-save], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del]');
       if (!t || t.disabled) return;
       e.preventDefault();
       const d = st.data;
+      if (t.dataset.uniDeliver) {
+        const [id, on] = t.dataset.uniDeliver.split(':');
+        if (on === '0' && !window.confirm('تلغي تسجيل التسليم؟')) return;
+        U.busy(t, true, '…');
+        const res = await sb.rpc('coach_uniform_deliver', { p_id: id, p_delivered: on === '1' });
+        if (res.error) { U.busy(t, false); U.toast('تعذّر الحفظ'); return; }
+        U.toast(on === '1' ? 'اتسجّل التسليم ✓' : 'اتلغى التسليم'); reload(true); return;
+      }
+      if (t.dataset.uniFilter) { st.uni = t.dataset.uniFilter; render(); return; }
       if (t.dataset.attMark) {
         // تعليم الحضور يتحدّث في مكانه من غير ما الصفحة ترجع لفوق
         const [pid, status] = t.dataset.attMark.split(':');

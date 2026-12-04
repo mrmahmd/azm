@@ -42,18 +42,20 @@
     problems: ['المشاكل'],
     pricing: ['الأكاديمية: المجموعات والمواعيد والأسعار'],
     registration: ['التسجيل'],
+    uniforms: ['الزي الرياضي'],
+    uniform_orders: ['طلبات الزي', 'created_at', 'order_no', { order_no: 'رقم الطلب', size: 'المقاس', status: 'الحالة', amount: 'المبلغ', player_id: 'اللاعب', parent_id: 'ولي الأمر', reject_reason: 'سبب الرفض', created_at: 'تاريخ الطلب', confirmed_at: 'تاريخ التأكيد', confirmed_by: 'أكّده', notified_at: 'إرسال التأكيد', delivered_at: 'تاريخ التسليم', delivered_by: 'سلّمه' }],
     parents: ['أولياء الأمور'],
     staff: ['الطاقم'],
     settings: ['إعدادات المنصة', 'key', 'key', { key: 'الإعداد', value: 'القيمة', updated_at: 'آخر تعديل', updated_by: 'عدّله' }]
   };
   // القائمة الرئيسية: 7 أقسام حسب الشغل اليومي، والجداول الخام كلها جوه «السجلات المتقدمة»
   const mainNav = [
-    ['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
+    ['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['uniforms', 'الزي'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
     ['problems', 'المشاكل'], ['pricing', 'الأكاديمية'], ['records', 'السجلات المتقدمة']
   ];
-  const views = new Set(['overview', 'registration', 'parents', 'staff', 'problems', 'pricing']);
+  const views = new Set(['overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing']);
   const navigation = [
-    ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'profiles', 'activation_codes', 'staff_permissions']],
+    ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'uniform_orders', 'profiles', 'activation_codes', 'staff_permissions']],
     ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'monthly_reports', 'announcements']],
     ['السجلات والإعدادات', ['audit_log', 'login_events', 'settings']]
   ];
@@ -61,7 +63,7 @@
   const names = {
     parent_id: 'profiles', coach_id: 'profiles', user_id: 'profiles', actor_id: 'profiles',
     used_by: 'profiles', recorded_by: 'profiles', reviewed_by: 'profiles', created_by: 'profiles',
-    updated_by: 'profiles', claimed_by: 'profiles', group_id: 'groups', player_id: 'players'
+    updated_by: 'profiles', claimed_by: 'profiles', confirmed_by: 'profiles', delivered_by: 'profiles', group_id: 'groups', player_id: 'players'
   };
   function digits(value) {
     return String(value || '')
@@ -205,7 +207,8 @@
           head('registration_requests').eq('status', 'pending'),
           head('salla_orders').eq('status', 'available'),
           head('players').eq('status', 'active'),
-          head('subscriptions').lte('start_date', today).gte('end_date', today)
+          head('subscriptions').lte('start_date', today).gte('end_date', today),
+          head('uniform_orders').eq('status', 'pending')
         ]),
         findProblems()
       ]);
@@ -219,6 +222,7 @@
         '<h3 class="sup-h">محتاج إجراء</h3><div class="support-stats">' +
         stat('registration:pending', 'طلبات مستنية التفعيل', n(0), n(0) ? 'warn' : '') +
         stat('registration:waiting', 'طلبات ولي الأمر ما سجّلش', n(1), n(1) ? 'info' : '') +
+        stat('uniforms:pending', 'طلبات زي مستنية التأكيد', n(4), n(4) ? 'warn' : '') +
         stat('parents:locked', 'حسابات مقفولة', locked, locked ? 'bad' : '') +
         stat('problems', 'المشاكل' + (urgent ? ' (' + urgent + ' عاجل)' : ''), list.length, urgent ? 'bad' : '') + '</div>' +
         '<h3 class="sup-h">الأكاديمية</h3><div class="support-stats">' +
@@ -272,6 +276,87 @@
             (actions ? '<div class="support-actions">' + actions + '</div>' : '') + '</article>';
         }).join('') + '</div>' + more(list.length);
       });
+    }
+
+    /* ---------- الزي الرياضي: تأكيد طلبات أولياء الأمور، ورسالة التأكيد، ومالية الزي ---------- */
+    const uniStages = { pending: ['مستني التأكيد', 'st-warn'], confirmed: ['مؤكد · مستني التسليم', 'st-info'], delivered: ['اتسلّم', 'st-ok'], rejected: ['مرفوض', 'st-bad'] };
+    const uniSizes = ['XXXS', 'XXS', 'XS', 'S', 'M'];
+    const uniReasons = ['رقم الطلب غير صحيح', 'الطلب غير مدفوع في سلة', 'الطلب ملغي في سلة', 'المقاس مختلف عن طلب سلة', 'الطلب مش لزي الأكاديمية'];
+    function uniKids(u) {
+      // كل أبناء نفس ولي الأمر في نفس الطلب، علشان الرسالة تكون وحدة
+      return (current.uniforms || []).filter(x => x.parent_id === u.parent_id && x.order_no === u.order_no && x.status === u.status);
+    }
+    function uniConfirmText(u) {
+      const kids = uniKids(u), first = n => String(n || '').split(' ')[0];
+      return 'السلام عليكم ورحمة الله،\nمعك الدعم الفني لأكاديمية عزم لكرة القدم 🌟\n\n' +
+        'تم تأكيد شراء الزي الرياضي ✅\nرقم الطلب: ' + u.order_no + '\n' +
+        kids.map(k => (kids.length > 1 ? '• ' + (k.player?.full_name || '') + ': ' : 'اللاعب: ' + (k.player?.full_name || '') + '\nالمقاس: ') + k.size).join('\n') +
+        '\n\nالزي شامل الشراريب والشنطة، ويستلمه ' + kids.map(k => first(k.player?.full_name)).join(' و') + ' من المدرب في الملعب.\nنشوفكم في التدريب ⚽';
+    }
+    function uniRejectText(u) {
+      return 'السلام عليكم ورحمة الله،\nمعك الدعم الفني لأكاديمية عزم لكرة القدم.\n\nما قدرنا نأكد طلب الزي رقم ' + u.order_no + ' لـ' + (u.player?.full_name || '') + ' للسبب التالي:\n' + (u.reject_reason || '') +
+        '\n\nتقدر تعدّل رقم الطلب أو المقاس من حسابك: azm.sorog.net/portal (قسم «الزي الرياضي»).';
+    }
+    async function uniforms(body) {
+      body.textContent = 'جاري التحميل…';
+      const res = await sb.from('uniform_orders').select('id, parent_id, player_id, order_no, size, status, amount, reject_reason, created_at, confirmed_at, notified_at, delivered_at, ' +
+        'player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(id, full_name, username, phone)').order('created_at', { ascending: false });
+      if (res.error) throw res.error;
+      const rows = res.data;
+      current.uniforms = rows;
+      uniCount();
+      const count = k => rows.filter(u => u.status === k).length;
+      if (!current.filter) current.filter = current.preset || (count('pending') ? 'pending' : 'all');
+      const sold = rows.filter(u => u.status === 'confirmed' || u.status === 'delivered');
+      const revenue = sold.reduce((t, u) => t + Number(u.amount || 0), 0);
+      const month = todayRiyadh().slice(0, 7), monthRev = sold.filter(u => (u.confirmed_at || u.created_at).slice(0, 7) === month).reduce((t, u) => t + Number(u.amount || 0), 0);
+      const sizes = uniSizes.map(sz => [sz, sold.filter(u => u.size === sz).length]);
+      const notSent = rows.filter(u => u.status === 'confirmed' && !u.notified_at).length;
+      const chips = [['all', 'الكل', rows.length], ...Object.entries(uniStages).map(([k, [l]]) => [k, l, count(k)])];
+      mount(body, '<p class="support-note">ولي الأمر بيشتري الزي من سلة ويكتب رقم الطلب والمقاس من حسابه. اتأكد من الطلب في سلة، وبعد التأكيد ابعت له الرسالة الجاهزة. المؤكد بيظهر عند المدرب علشان يسلّمه في الملعب.</p>' +
+        '<div class="support-stats uni-stats"><div class="support-stat static"><span>قطع مؤكدة</span><b>' + sold.length + '</b></div><div class="support-stat static"><span>إيراد الزي</span><b>' + format(revenue, 'amount') + '</b></div>' +
+        '<div class="support-stat static"><span>إيراد الشهر</span><b>' + format(monthRev, 'amount') + '</b></div><div class="support-stat static' + (notSent ? ' tone-warn' : '') + '"><span>تأكيد ما اتبعتش</span><b>' + notSent + '</b></div></div>' +
+        '<div class="uni-sizes" aria-label="المقاسات المؤكدة">' + sizes.map(([sz, n]) => '<span><b dir="ltr">' + sz + '</b><em>' + n + '</em></span>').join('') + '</div>' +
+        toolbar('رقم الطلب أو الجوال أو اسم ولي الأمر أو الابن', chips), () => {
+        const list = rows.filter(u => (current.filter === 'all' || u.status === current.filter) &&
+          matches(current.q, [u.order_no, u.parent?.full_name, u.parent?.phone, u.parent?.username, u.player?.full_name, u.size]));
+        if (!list.length) return '<p class="support-empty">مفيش طلبات زي هنا.</p>';
+        return '<div class="sup-cards">' + list.slice(0, current.shown).map(u => {
+          const [label, cls] = uniStages[u.status] || ['—', 'st-off'], par = u.parent || {}, mobile = mobileOf(par);
+          let actions = '';
+          if (u.status === 'pending') actions = button('تأكيد الطلب', 'data-uni-confirm="' + u.id + '"', 'btn-gold') + button('رفض', 'data-uni-reject="' + u.id + '"', 'btn-danger');
+          if (u.status === 'confirmed' || u.status === 'delivered') actions = (mobile ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-uni-sent="' + u.id + '" href="' + escapeHtml(wa(mobile, uniConfirmText(u))) + '">' + (u.notified_at ? 'إعادة إرسال التأكيد' : 'إرسال التأكيد واتساب') + '</a>' : '') +
+            (u.status === 'confirmed' ? button('رجوع للمراجعة', 'data-uni-reopen="' + u.id + '"') : '');
+          if (u.status === 'rejected') actions = (mobile ? waLinkBtn(mobile, uniRejectText(u), 'إرسال سبب الرفض') : '') + button('تأكيد', 'data-uni-confirm="' + u.id + '"', 'btn-gold');
+          if (viewAs && par.id) actions += button('لوحة ولي الأمر', 'data-view-as="' + par.id + '"');
+          return '<article class="sup-card uni-card"><div class="sup-card-head"><b class="sup-order" dir="ltr">' + escapeHtml(u.order_no) + '</b><span class="uni-size" dir="ltr">' + escapeHtml(u.size) + '</span>' + badge(label, cls) + '</div>' +
+            '<p class="sup-meta"><b>' + escapeHtml(u.player?.full_name || '—') + '</b> · ولي الأمر ' + escapeHtml(par.full_name || '—') + ' · <bdi dir="ltr">' + escapeHtml(par.phone || par.username || '—') + '</bdi></p>' +
+            '<p class="sup-meta">طلب ' + dayOf(u.created_at) + ' · ' + format(u.amount, 'amount') + (u.confirmed_at ? ' · اتأكد ' + dayOf(u.confirmed_at) : '') + (u.delivered_at ? ' · اتسلّم ' + dayOf(u.delivered_at) : '') + '</p>' +
+            (u.status === 'confirmed' || u.status === 'delivered' ? '<p class="sup-meta ' + (u.notified_at ? 'ok' : 'bad') + '">' + (u.notified_at ? '✓ رسالة التأكيد اتبعتت ' + dayOf(u.notified_at) : '✗ رسالة التأكيد لسه ما اتبعتتش') + '</p>' : '') +
+            (u.status === 'rejected' && u.reject_reason ? '<p class="sup-meta bad">سبب الرفض: ' + escapeHtml(u.reject_reason) + '</p>' : '') +
+            (actions ? '<div class="support-actions">' + actions + '</div>' : '') + '</article>';
+        }).join('') + '</div>' + more(list.length);
+      });
+    }
+    function uniFind(id) { return (current.uniforms || []).find(u => u.id === id); }
+    function uniConfirmDialog(u) {
+      const others = uniKids(Object.assign({}, u, { status: u.status })).filter(x => x.id !== u.id);
+      showDialog('تأكيد طلب الزي', '<form class="support-form" data-command="uni_confirm" data-target="' + u.id + '">' +
+        '<dl class="support-details"><div><dt>رقم الطلب</dt><dd dir="ltr">' + escapeHtml(u.order_no) + '</dd></div><div><dt>اللاعب</dt><dd>' + escapeHtml(u.player?.full_name || '') + '</dd></div>' +
+        '<div><dt>المقاس</dt><dd dir="ltr">' + escapeHtml(u.size) + '</dd></div><div><dt>ولي الأمر</dt><dd>' + escapeHtml(u.parent?.full_name || '') + ' · <bdi dir="ltr">' + escapeHtml(u.parent?.phone || u.parent?.username || '') + '</bdi></dd></div></dl>' +
+        (others.length ? '<label class="uni-also"><input type="checkbox" name="all" checked> أكّد كمان ' + escapeHtml(others.map(x => x.player?.full_name + ' (' + x.size + ')').join('، ')) + ' بنفس الطلب</label>' : '') +
+        '<p class="support-note">افتح الطلب في لوحة سلة واتأكد إنه مدفوع وإنه لزي الأكاديمية وبنفس المقاس.</p><p role="alert" class="form-error"></p><button class="btn btn-gold">تأكيد الطلب</button></form>');
+    }
+    function uniRejectDialog(u) {
+      showDialog('رفض طلب الزي', '<form class="support-form" data-command="uni_reject" data-target="' + u.id + '"><p>طلب <b dir="ltr">' + escapeHtml(u.order_no) + '</b> · ' + escapeHtml(u.player?.full_name || '') + '</p>' +
+        '<div class="sup-chips">' + uniReasons.map(r => '<button type="button" data-uni-reason="' + escapeHtml(r) + '">' + escapeHtml(r) + '</button>').join('') + '</div>' +
+        '<label for="uni-reason">السبب (يظهر لولي الأمر)</label><textarea id="uni-reason" name="reason" required minlength="3" maxlength="240"></textarea>' +
+        '<p role="alert" class="form-error"></p><button class="btn btn-danger">رفض الطلب</button></form>');
+    }
+    function uniSendDialog(u, text, mobile, title) {
+      showDialog(title, '<div class="support-form"><p>ابعت لولي الأمر الرسالة الجاهزة:</p><div class="wa-preview">' + escapeHtml(text) + '</div>' +
+        (mobile ? '<a class="btn btn-wa" target="_blank" rel="noopener" data-uni-sent="' + (title.includes('تأكيد') ? u.id : '') + '" href="' + escapeHtml(wa(mobile, text)) + '">إرسال عبر واتساب</a>' : '<p class="form-error">مفيش جوال صحيح لولي الأمر.</p>') +
+        '<button type="button" class="btn btn-ghost" data-dialog-close>تم</button></div>');
     }
 
     /* ---------- أولياء الأمور: كل ولي أمر وأبناؤه واشتراكاتهم في كارت واحد ---------- */
@@ -361,7 +446,7 @@
         }).join('') + (current.filter === 'all' ? codesHtml : '') || '<p class="support-empty">مفيش نتائج.</p>';
       });
     }
-    const viewFns = { overview, registration, parents, staff: staffView };
+    const viewFns = { overview, registration, uniforms, parents, staff: staffView };
 
     async function linkedNames(rows) {
       const lookup = {};
@@ -684,6 +769,13 @@
       return { list, failed: failed.length, pending: pendingReqs.length, locked: lockedCount };
     }
 
+    // عدد طلبات الزي اللي مستنية تأكيد جنب «الزي» في القائمة
+    function uniCount() {
+      sb.from('uniform_orders').select('id', { count: 'exact', head: true }).eq('status', 'pending').then(({ count, error }) => {
+        const b = shell.querySelector('.support-sidebar [data-area="uniforms"]');
+        if (b && !error) b.innerHTML = 'الزي' + (count ? ' <em class="support-count">' + count + '</em>' : '');
+      });
+    }
     function setProblemCount(n, pending) {
       const button = shell.querySelector('.support-sidebar [data-area="problems"]');
       if (button) button.innerHTML = 'المشاكل' + (n ? ' <em class="support-count">' + n + '</em>' : '');
@@ -749,6 +841,18 @@
       if (reload && shell.isConnected) load();
     });
     dialog.addEventListener('cancel', event => { if (current.pending) event.preventDefault(); });
+    // ضغطة «إرسال التأكيد» بتسجّل إن الرسالة اتبعتت
+    shell.addEventListener('click', event => {
+      const link = event.target.closest('a[data-uni-sent]');
+      if (!link || !link.dataset.uniSent) return;
+      const id = link.dataset.uniSent, u = uniFind(id);
+      if (u && u.notified_at) return;
+      sb.rpc('support_uniform', { p_id: id, p_action: 'notified' }).then(({ error }) => {
+        if (error) return;
+        uniKids(u || {}).forEach(x => { if (x.id !== id) sb.rpc('support_uniform', { p_id: x.id, p_action: 'notified' }); });
+        if (dialog.open) reloadOnClose = true; else setTimeout(() => { if (current.area === 'uniforms') load(); }, 600);
+      });
+    });
     shell.addEventListener('click', event => {
       const button = event.target.closest('button');
       if (!button) return;
@@ -777,6 +881,14 @@
         const [id, action] = button.dataset.code.split(':');
         detailRow = (current.codes || []).find(row => row.id === id);
         if (detailRow) inviteConfirmation(detailRow, action);
+        return;
+      }
+      if (button.dataset.uniConfirm) { const u = uniFind(button.dataset.uniConfirm); if (u) uniConfirmDialog(u); return; }
+      if (button.dataset.uniReject) { const u = uniFind(button.dataset.uniReject); if (u) uniRejectDialog(u); return; }
+      if (button.dataset.uniReason) { const ta = dialog.querySelector('#uni-reason'); ta.value = button.dataset.uniReason; ta.focus(); return; }
+      if (button.dataset.uniReopen) {
+        if (!window.confirm('ترجّع الطلب للمراجعة؟ هيختفي من عند المدرب لحد ما يتأكد تاني.')) return;
+        sb.rpc('support_uniform', { p_id: button.dataset.uniReopen, p_action: 'reopen' }).then(({ error }) => { toast(error ? 'تعذّر التنفيذ' : 'رجع للمراجعة'); load(); });
         return;
       }
       if (button.dataset.orderDelete) {
@@ -899,6 +1011,22 @@
           load();
           return;
         }
+        if (action === 'uni_confirm' || action === 'uni_reject') {
+          const u = uniFind(id), reason = String(input.get('reason') || '').trim();
+          if (action === 'uni_reject' && reason.length < 3) { alert.textContent = 'اكتب سبب الرفض.'; return; }
+          const targets = action === 'uni_confirm' && input.get('all') ? uniKids(u) : [u];
+          for (const t of targets) {
+            response = await sb.rpc('support_uniform', { p_id: t.id, p_action: action === 'uni_confirm' ? 'confirm' : 'reject', p_reason: reason || null });
+            if (response.error) { alert.textContent = 'تعذّر التنفيذ. حدّث القائمة وحاول تاني.'; return; }
+            t.status = action === 'uni_confirm' ? 'confirmed' : 'rejected'; t.reject_reason = reason || null;
+          }
+          reloadOnClose = true;
+          const mobile = mobileOf(u.parent || {});
+          if (action === 'uni_confirm') uniSendDialog(u, uniConfirmText(u), mobile, 'تم التأكيد ✓ ابعت رسالة التأكيد');
+          else uniSendDialog(u, uniRejectText(u), mobile, 'تم الرفض · ابعت السبب لولي الأمر');
+          toast(action === 'uni_confirm' ? 'اتأكد طلب الزي' : 'اترفض طلب الزي');
+          return;
+        }
         if (action === 'salla_delete') {
           response = await sb.rpc('coach_delete_order', { p_order: id });
           if (response.error) { alert.textContent = /in use/.test(response.error.message) ? 'ولي الأمر سجّل بالطلب ده، فما ينفع يتحذف. حدّث القائمة.' : 'تعذّر الحذف.'; return; }
@@ -934,6 +1062,7 @@
       }
     });
     findProblems().then(r => setProblemCount(r.list.length, r.pending), () => {});
+    uniCount();
     return load(startArea || 'overview');
   }
 

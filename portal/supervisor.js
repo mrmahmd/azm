@@ -4,7 +4,7 @@
   const D = window.AZM_SUPERVISOR_DATA;
   const tabs = {
     overview: 'نظرة عامة', players: 'المشتركون', subscriptions: 'الاشتراكات',
-    finance: 'المالية', reports: 'التقارير'
+    finance: 'المالية', uniforms: 'مبيعات الزي', reports: 'التقارير'
   };
   const statuses = {
     active: ['نشط', 'ok'], soon: ['ينتهي خلال 7 أيام', 'warn'], upcoming: ['لم يبدأ', 'info'],
@@ -87,7 +87,8 @@
     const read = D.readers(sb);
     const { data, error } = await sb.from('staff_permissions').select('section').eq('user_id', profile.id);
     if (error) throw error;
-    const granted = Object.keys(tabs).filter(key => data.some(entry => entry.section === key));
+    // «مبيعات الزي» قسم مالي منفصل: يظهر لكل من عنده صلاحية المالية
+    const granted = Object.keys(tabs).filter(key => data.some(entry => entry.section === (key === 'uniforms' ? 'finance' : key)));
     const can = section => granted.includes(section);
     const now = D.today();
     const currentMonth = now.slice(0, 7);
@@ -152,6 +153,8 @@
       if (tab === 'reports' || tab === 'overview') jobs.attendance = read.attendance(period);
       if (tab === 'reports') jobs.reports = read.reports(period);
       if (tab === 'overview') jobs.activity = read.activity().catch(() => null);
+      if (tab === 'uniforms') jobs.uniforms = sb.from('uniform_orders').select('id, player_id, parent_id, order_no, size, status, amount, created_at, confirmed_at, delivered_at, ' +
+        'parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)').order('created_at', { ascending: false }).then(r => { if (r.error) throw r.error; return r.data; });
       if (can('finance') && (tab === 'overview' || (tab === 'reports' && state.reportKind === 'finance'))) {
         jobs.finance = read.financeInputs(period.through);
       }
@@ -457,7 +460,39 @@
             })))) + '</div>';
     }
 
-    const pages = { overview, players, subscriptions, finance, reports };
+    /* ---------- مبيعات الزي: مالية منفصلة عن الاشتراكات ---------- */
+    const uniStates = { pending: ['مستني تأكيد الدعم', 'warn'], confirmed: ['مؤكد · مستني التسليم', 'info'], delivered: ['اتسلّم', 'ok'], rejected: ['مرفوض', 'bad'] };
+    const uniSizes = ['XXXS', 'XXS', 'XS', 'S', 'M'];
+    function uniforms(data) {
+      const all = data.uniforms || [], sold = all.filter(u => u.status === 'confirmed' || u.status === 'delivered');
+      const revenue = sold.reduce((t, u) => t + Number(u.amount || 0), 0);
+      const monthKey = u => (u.confirmed_at || u.created_at).slice(0, 7);
+      const thisMonth = sold.filter(u => monthKey(u) === currentMonth).reduce((t, u) => t + Number(u.amount || 0), 0);
+      const months = [];
+      for (let i = 5; i >= 0; i--) { const d = new Date(+currentMonth.slice(0, 4), +currentMonth.slice(5) - 1 - i, 1); months.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+      const f = state.uni || { status: '', size: '', search: '' }; state.uni = f;
+      const q = normalize(f.search);
+      const list = all.filter(u => (!f.status || u.status === f.status) && (!f.size || u.size === f.size) &&
+        (!q || [u.order_no, person(data.playerIndex.get(u.player_id)), u.parent?.full_name, u.parent?.phone].some(v => normalize(v).includes(q))));
+      const rows = list.map(u => {
+        const player = data.playerIndex.get(u.player_id);
+        return [fmt(u.confirmed_at || u.created_at), u.order_no, person(player), groupName(data, player?.group_id), u.parent?.full_name || '—', u.parent?.phone || u.parent?.username || '—', u.size, (uniStates[u.status] || ['—'])[0], u.status === 'confirmed' || u.status === 'delivered' ? D.number(u.amount) : 0];
+      });
+      state.output = { title: 'مبيعات الزي', columns: ['التاريخ', 'رقم طلب سلة', 'اللاعب', 'المجموعة', 'ولي الأمر', 'الجوال', 'المقاس', 'الحالة', 'المبلغ (ريال)'], rows, moneyColumn: 8 };
+      return title('الزي 99 ريال شامل الشراريب والشنطة') +
+        kpis([['إيراد الزي', money(revenue), 'var(--gold)', num(sold.length) + ' قطعة مؤكدة'], ['إيراد الشهر', money(thisMonth), 'var(--green)', D.monthName(currentMonth)],
+          ['مستني التسليم', num(all.filter(u => u.status === 'confirmed').length), 'var(--blue)', 'عند المدرب'], ['مستني تأكيد الدعم', num(all.filter(u => u.status === 'pending').length), 'var(--yellow)', '']]) +
+        '<div class="grid grid-2">' + card('الإيراد آخر 6 شهور', chart(months.map(m => [D.monthName(m), sold.filter(u => monthKey(u) === m).reduce((t, u) => t + Number(u.amount || 0), 0), 'var(--gold)']), false, true)) +
+        card('المقاسات المباعة', chart(uniSizes.map((sz, i) => [sz, sold.filter(u => u.size === sz).length, colors[i % colors.length]]))) + '</div>' +
+        '<section class="card super-fin-ledger"><h3>سجل مبيعات الزي</h3><form class="super-tools" data-super-uni-filter>' +
+        '<label>بحث<input type="search" name="search" value="' + escape(f.search) + '" placeholder="رقم الطلب أو الاسم أو الجوال"></label>' +
+        labelSelect('الحالة', 'status', [['', 'الكل'], ...Object.entries(uniStates).map(([k, [l]]) => [k, l])], f.status) +
+        labelSelect('المقاس', 'size', [['', 'الكل'], ...uniSizes.map(x => [x, x])], f.size) +
+        '<button class="btn btn-gold btn-sm">تطبيق</button></form>' + exportButtons() +
+        '<p class="muted">' + num(rows.length) + ' طلب · الإجمالي ' + money(rows.reduce((t, r) => t + (r[8] || 0), 0)) + '</p>' + outputTable(state.output, 'uniforms') + '</section>';
+    }
+
+    const pages = { overview, players, subscriptions, finance, uniforms, reports };
     function render() {
       if (!state.dataset) return;
       const previousTable = content.querySelector('.super-fin-ledger .super-table');
@@ -566,6 +601,12 @@
     });
     shell.addEventListener('submit', event => {
       const form = event.target;
+      if (form.matches('[data-super-uni-filter]')) {
+        event.preventDefault();
+        const v = new FormData(form);
+        state.uni = { search: String(v.get('search') || '').trim(), status: String(v.get('status') || ''), size: String(v.get('size') || '') };
+        state.page.uniforms = 0; render(); return;
+      }
       if (form.matches('[data-super-player-filter]')) {
         event.preventDefault();
         const values = new FormData(form);
