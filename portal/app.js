@@ -798,7 +798,7 @@
       coach.requests = r[0].data; coach.history = r[1].data;
       var cards = coach.requests.map(requestCard).join('') || '<p class="empty">ما فيه طلبات جديدة. 👌</p>';
       var hist = coach.history.map(requestCard).join('');
-      show(staffShell('طلبات التسجيل', 'كل طلب هنا المدرب أضافه وسجّل مبلغه، وولي الأمر سجّل بنفس رقم الطلب والجوال. بعد التفعيل يظهر الأبناء في تنبيهات المدرب علشان يختار المجموعة.',
+      show(staffShell('طلبات التسجيل', 'كل طلب هنا المدرب أضافه وسجّل مبلغه ومجموعة كل ابن، وولي الأمر سجّل بنفس رقم الطلب والجوال. بعد التفعيل الاشتراك يبدأ لوحده في المجموعة.',
         '<div class="plist">' + cards + '</div>' + (hist ? '<h4 class="report-sub" style="margin-top:22px">آخر الطلبات اللي اتخذت فيها قرار</h4><div class="plist">' + hist + '</div>' : '')));
     });
   }
@@ -821,20 +821,62 @@
         : '<div class="req-order"><span>طريقة الدفع</span><b>' + esc(PAY_NAMES[r.payment_method] || '—') + '</b>') + '<span class="muted req-at">' + stamp(r.created_at) + '</span></div>' + foot + '</article>';
   }
   function findRequest(id) { return coach.requests.filter(function (r) { return r.id === id; })[0]; }
+  // التفعيل: كل ابن قصاده المجموعة اللي المدرب حددها وقت إضافة الطلب، والاشتراك يبدأ لوحده بعد التفعيل
   function activateModal(r) {
-    var g = r.parent || {}, names = (r.request_players || []).map(function (rp) { return rp.players && rp.players.full_name; }).filter(Boolean).join(' و');
-    var m = modal('<h3>تفعيل حساب ' + esc(g.full_name || '') + '</h3><p class="muted">طلب <b class="num">' + esc(r.salla_order_no || '') + '</b> (' + esc(PAY_NAMES[r.payment_method] || '') + ') المدرب أضافه وسجّل مبلغه.' +
-      ' بعد التفعيل يدخل ولي الأمر حسابه، ويظهر ' + esc(names) + ' في تنبيهات المدرب علشان يختار المجموعة، والاشتراك يبدأ بالتواريخ المسجّلة.</p>' +
-      '<p class="form-error" id="ac-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" id="ac-save">تفعيل الحساب</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+    var g = r.parent || {};
+    var kidName = function (pid) { var rp = (r.request_players || []).filter(function (x) { return x.players && x.players.id === pid; })[0]; return rp ? rp.players.full_name : ''; };
+    var kidAge = function (pid) { var rp = (r.request_players || []).filter(function (x) { return x.players && x.players.id === pid; })[0]; var y = rp && ageOf(rp.players.birth_date); return y == null ? '' : ' <span class="muted">(' + y + (y >= 3 && y <= 10 ? ' سنوات' : ' سنة') + ')</span>'; };
+    var captain = function (n) { n = (n || '').trim(); return !n ? '' : /^(كابتن|الكابتن)/.test(n) ? n : 'كابتن ' + n; };
+    var m = modal('<h3>تفعيل حساب ' + esc(g.full_name || '') + '</h3><div id="ac-body"><div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div></div>' +
+      '<p class="form-error" id="ac-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" id="ac-save" disabled>تفعيل الحساب</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+    var data = { items: [], groups: [], coaches: [] };
+    function groupOf(id) { return data.groups.filter(function (x) { return x.id === id; })[0]; }
+    function labelOf(id) { var gr = groupOf(id); if (!gr) return ''; var c = data.coaches.filter(function (x) { return x.id === gr.coach_id; })[0]; return 'مجموعة ' + gr.name + (c ? ' مع ' + captain(c.full_name) : ''); }
+    function load() {
+      return Promise.all([
+        sb.from('salla_orders').select('id, order_items(id, position, player_id, group_id, months, start_date, end_date, subscription_id)').eq('request_id', r.id),
+        sb.from('groups').select('id, name, coach_id, group_slots(weekday, start_time, end_time)'),
+        sb.from('profiles').select('id, full_name').eq('role', 'coach')
+      ]).then(function (res) {
+        data.items = []; (res[0].data || []).forEach(function (o) { (o.order_items || []).forEach(function (i) { if (i.player_id) data.items.push(i); }); });
+        data.items.sort(function (a, b) { return a.position - b.position; });
+        data.groups = res[1].data || []; data.coaches = res[2].data || [];
+        draw();
+      });
+    }
+    function draw() {
+      var its = data.items, html = '<p class="muted">طلب <b class="num">' + esc(r.salla_order_no || '') + '</b> (' + esc(PAY_NAMES[r.payment_method] || '') + '). بعد التفعيل الاشتراك يبدأ لوحده في المجموعة المحددة لكل ابن.</p>';
+      html += '<ul class="c-items">' + its.map(function (i, n) {
+        return '<li><b>' + esc(kidName(i.player_id)) + kidAge(i.player_id) + '</b><span>' + (i.group_id ? '<b class="c-grp">' + esc(labelOf(i.group_id)) + '</b>' : 'المدرب هيختار المجموعة') +
+          (i.start_date ? ' · ' + fmt(i.start_date) + ' ← ' + fmt(i.end_date) : '') + '</span>' +
+          (n < its.length - 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-ac-swap="' + i.id + ':' + its[n + 1].id + '">⇅ تبديل مع اللي تحته</button>' : '') + '</li>';
+      }).join('') + '</ul>' + (its.length > 1 ? '<p class="hint">لو ولي الأمر كتب الأبناء بترتيب مختلف عن الطلب، بدّلهم قبل التفعيل علشان كل ابن يروح مجموعته الصح.</p>' : '');
+      m.querySelector('#ac-body').innerHTML = html;
+      m.querySelector('#ac-save').disabled = false;
+    }
+    m.querySelector('#ac-body').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ac-swap]'); if (!b) return;
+      var ids = b.dataset.acSwap.split(':'); b.disabled = true;
+      sb.rpc('coach_swap_items', { p_a: ids[0], p_b: ids[1] }).then(function (res) {
+        if (res.error) { m.querySelector('#ac-error').textContent = friendly(res.error); b.disabled = false; return; }
+        load();
+      });
+    });
+    load();
     m.querySelector('#ac-save').addEventListener('click', function () {
       var btn = this; busy(btn, true, 'جاري التفعيل…');
       sb.rpc('activate_request', { p_request: r.id }).then(function (res) {
         if (res.error) { busy(btn, false); console.error(res.error); m.querySelector('#ac-error').textContent = friendly(res.error); return; }
         closeModal();
+        var lines = data.items.map(function (i) {
+          var gr = groupOf(i.group_id), sl = gr ? slotsText(gr.group_slots) : '';
+          return '• ' + kidName(i.player_id) + ': ' + (gr ? labelOf(i.group_id) + (i.start_date ? '، من ' + fmt(i.start_date) + ' إلى ' + fmt(i.end_date) : '') + (sl ? '. المواعيد: ' + sl : '') : 'المدرب هيحدد المجموعة قريب');
+        });
         loadCoachRequests().then(function () {
           waModal('تم تفعيل الحساب', 'أرسل لولي الأمر إن حسابه صار جاهز.', g.phone,
-            'أهلًا ' + (g.full_name || '') + '،\nتم تفعيل حسابك في أكاديمية عزم.\nادخل البوابة ' + (validPhone(g.username || '') ? 'برقم جوالك ' : 'باسم المستخدم ') + (g.username || '') + ': ' + PORTAL_URL +
-            '\nالمدرب هيحدد مجموعة ' + names + '، ومواعيد الحصص هتظهر لك في حسابك.');
+            'أهلًا ' + (g.full_name || '') + '،\nتم تفعيل حسابك في أكاديمية عزم 🌟\n\n' + lines.join('\n') +
+            '\n\nالمكان: ' + VENUE + ' ' + MAP_URL +
+            '\nادخل البوابة ' + (validPhone(g.username || '') ? 'برقم جوالك ' : 'باسم المستخدم ') + (g.username || '') + ': ' + PORTAL_URL + '\nتلاقي فيها المواعيد والحضور والتقارير.');
         });
       });
     });
