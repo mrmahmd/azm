@@ -89,7 +89,7 @@
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id, group_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
@@ -99,7 +99,8 @@
         sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
           .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false }),
         sb.from('profiles').select('id, full_name').eq('role', 'coach').eq('status', 'active').order('full_name'),
-        sb.from('settings').select('value').eq('key', 'academy_start').maybeSingle()
+        sb.from('settings').select('value').eq('key', 'academy_start').maybeSingle(),
+        sb.from('settings').select('value').eq('key', 'registrar_coaches').maybeSingle()
       ]);
       if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
@@ -127,7 +128,9 @@
       const allOrders = orders.data;
       const ordersMine = allOrders.filter(o => isSupport || o.created_by === profile.id || o.coach_id === profile.id);
       return { groups: mine, allGroups: groups.data, orders: ordersMine, allOrders, coaches: coaches.error ? [] : coaches.data,
-        academyStart: startSet.data && typeof startSet.data.value === 'string' ? startSet.data.value : '', players: players.data, playerMap, items,
+        academyStart: startSet.data && typeof startSet.data.value === 'string' ? startSet.data.value : '',
+        // تسجيل المشتركين الجدد: الدعم الفني، والمدربين اللي في إعداد registrar_coaches (شادي). لو الإعداد مش موجود، كل المدربين
+        canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, items,
         sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data };
     }
 
@@ -273,7 +276,7 @@
         '<div class="kpi" style="--c:var(--gold)"><b>' + list.filter(a => a.level !== 'low').length + '</b><span>تنبيه محتاج إجراء</span></div>' +
         '<div class="kpi" style="--c:var(--yellow)"><b>' + soon + '</b><span>اشتراك بيخلص خلال 7 أيام</span></div>' +
         '<div class="kpi" style="--c:var(--blue)"><b>' + d.orders.filter(o => o.status === 'available').length + '</b><span>طلب مستني تسجيل ولي الأمر</span></div></div>' +
-        '<div class="prow-actions" style="margin-bottom:18px"><button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك جديد</button><button type="button" class="btn btn-ghost" data-coach-section="alerts">كل التنبيهات</button></div>' +
+        '<div class="prow-actions" style="margin-bottom:18px">' + (d.canRegister ? '<button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك جديد</button>' : '') + '<button type="button" class="btn btn-ghost" data-coach-section="alerts">كل التنبيهات</button></div>' +
         '<section class="c-block"><h3>حصص النهارده</h3>' + (sessions.length ? '<ul class="c-sessions">' + sessions.map(({ g, s }) =>
           '<li><b>' + esc(g.name) + '</b><span>' + U.t12(s.start_time) + ' إلى ' + U.t12(s.end_time) + '</span><span class="muted">' + d.players.filter(p => p.group_id === g.id && (p.state === 'active' || p.state === 'soon')).length + ' لاعب</span>' +
           '<button type="button" class="btn btn-gold btn-sm" data-coach-att="' + g.id + '|' + t + '|' + s.start_time + '">' + (sessionOf(g.id, t, s.start_time) ? 'تعديل الحضور' : 'تسجيل الحضور') + '</button></li>').join('') + '</ul>'
@@ -291,8 +294,8 @@
         return (st.filter === 'available' && o.status === 'available') || (st.filter === 'pending' && s.startsWith('سجّل')) ||
           (st.filter === 'group' && s.startsWith('مفعّل')) || (st.filter === 'live' && s === 'شغّال');
       });
-      return '<div class="c-title"><h2 class="page-title">المشتركين الجدد</h2><button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك</button></div>' +
-        '<p class="muted" style="margin-bottom:12px">ضيف الطلب بالمدة والمبلغ لكل ابن. ولي الأمر يكتب أسماء الأبناء وقت التسجيل، والمنصة تربط كل ابن باشتراكه.</p>' +
+      return '<div class="c-title"><h2 class="page-title">المشتركين الجدد</h2>' + (d.canRegister ? '<button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك</button>' : '') + '</div>' +
+        '<p class="muted" style="margin-bottom:12px">' + (d.canRegister ? 'ضيف الطلب بالمدة والمبلغ لكل ابن. ولي الأمر يكتب أسماء الأبناء وقت التسجيل، والمنصة تربط كل ابن باشتراكه.' : 'المشتركين الجدد اللي اتسجّلوا في مجموعاتك. تسجيل المشتركين الجدد عند الكابتن المسئول عن التسجيل.') + '</p>' +
         '<div class="chips" style="margin-bottom:14px">' + filters.map(([k, l]) => '<button type="button" data-coach-filter="' + k + '"' + (st.filter === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>' +
         (list.length ? '<div class="c-list">' + list.map(o => orderCard(o, d)).join('') + '</div>' : '<p class="empty">مفيش طلبات هنا.</p>');
     }
@@ -988,7 +991,7 @@
       }
       else if (t.dataset.coachSection) go(t.dataset.coachSection);
       else if (t.hasAttribute('data-coach-refresh')) reload();
-      else if (t.hasAttribute('data-coach-add')) addModal();
+      else if (t.hasAttribute('data-coach-add')) { if (d.canRegister) addModal(); }
       else if (t.dataset.coachFix) { const [i, j] = t.dataset.coachFix.split('-').map(Number); fixes[i]?.actions[j]?.run?.(); }
       else if (t.dataset.coachFilter) { st.filter = t.dataset.coachFilter; render(); }
       else if (t.dataset.coachEdit) { const it = d.items.find(i => i.id === t.dataset.coachEdit); if (it) itemModal(it.order, it); }
