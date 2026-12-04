@@ -89,7 +89,7 @@
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news, uniforms, coaches] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id, group_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
@@ -98,7 +98,8 @@
         sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
         sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
           .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false }),
-        sb.from('profiles').select('id, full_name').eq('role', 'coach').eq('status', 'active').order('full_name')
+        sb.from('profiles').select('id, full_name').eq('role', 'coach').eq('status', 'active').order('full_name'),
+        sb.from('settings').select('value').eq('key', 'academy_start').maybeSingle()
       ]);
       if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
@@ -125,7 +126,8 @@
       // الطلب بتاع المدرب اللي اتسجّل باسمه، والقديم (من غير مدرب) يظهر للكل، واللي سجّله لمدرب تاني يفضل ظاهر له للمتابعة
       const allOrders = orders.data;
       const ordersMine = allOrders.filter(o => isSupport || canStart(o) || o.created_by === profile.id);
-      return { groups: mine, allGroups: groups.data, orders: ordersMine, allOrders, coaches: coaches.error ? [] : coaches.data, players: players.data, playerMap, items,
+      return { groups: mine, allGroups: groups.data, orders: ordersMine, allOrders, coaches: coaches.error ? [] : coaches.data,
+        academyStart: startSet.data && typeof startSet.data.value === 'string' ? startSet.data.value : '', players: players.data, playerMap, items,
         sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data };
     }
 
@@ -382,6 +384,7 @@
     }
     function slotState(g, s, date) {
       const ses = sessionOf(g.id, date, s.start_time);
+      if (st.data.academyStart && date < st.data.academyStart && !(ses && (ses.attendance || []).length)) return 'empty'; // قبل بداية الأكاديمية مفيش حصص
       if (ses && ses.is_cancelled) return 'cancelled';
       if (ses && (ses.attendance || []).length) return 'done';
       if (date > today()) return 'future';
@@ -717,7 +720,8 @@
       return '<option value="">اختار المجموعة</option>' + gs.map(g => '<option value="' + g.id + '"' + (g.id === sel ? ' selected' : '') + '>' + esc(groupLabel(g.id, true)) + '</option>').join('');
     }
     function itemFields(prefix, i, item) {
-      const start = (item && item.start_date) || today(), months = (item && item.months) || 1;
+      const first = st.data?.academyStart && st.data.academyStart > today() ? st.data.academyStart : today();
+      const start = (item && item.start_date) || first, months = (item && item.months) || 1;
       return '<div class="c-item" data-row="' + i + '"><div class="c-item-head"><b>الابن ' + (i + 1) + '</b>' + (prefix === 'add' ? '<button type="button" class="btn btn-ghost btn-sm" data-row-remove="' + i + '"' + (i === 0 ? ' hidden' : '') + '>حذف</button>' : '') + '</div>' +
         (prefix === 'renew' ? '' : '<div class="field"><label>المجموعة والمدرب</label><select name="group">' + groupOptions(item && item.group_id) + '</select></div>') +
         '<div class="form-grid two"><div class="field"><label>مدة الاشتراك</label><select name="months">' + [1, 2, 6, 12].map(m => '<option value="' + m + '"' + (m === months ? ' selected' : '') + '>' + MONTHS_LABEL[m] + '</option>').join('') + '</select></div>' +
