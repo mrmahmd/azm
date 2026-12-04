@@ -78,10 +78,10 @@
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
       const [groups, orders, players, sessions, reports, news, uniforms] = await Promise.all([
-        sb.from('groups').select('id, name, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
+        sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
-        sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status)').gte('date', since).order('date', { ascending: false }),
+        sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status, excuse, excuse_at)').gte('date', since).order('date', { ascending: false }),
         sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
         sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
         sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
@@ -171,6 +171,28 @@
           'آخر اشتراك ينتهي ' + U.fmt(p.last.end_date) + '. لو ولي الأمر جدّد سجّل التجديد.',
           [{ label: 'تجديد', run: () => renewModal(p), primary: true },
            wa(p.parent?.phone || p.parent?.username, 'أهلًا ' + (p.parent?.full_name || '') + '،\nمعك أكاديمية عزم. اشتراك ' + p.full_name + ' ينتهي ' + U.fmt(p.last.end_date) + '، ونتمنى نكمل مع بعض. تقدر تجدّد من متجر سرج أو كاش في الملعب.') ? { label: 'واتساب', href: wa(p.parent?.phone || p.parent?.username, 'أهلًا ' + (p.parent?.full_name || '') + '،\nمعك أكاديمية عزم. اشتراك ' + p.full_name + ' ينتهي ' + U.fmt(p.last.end_date) + '، ونتمنى نكمل مع بعض. تقدر تجدّد من متجر سرج أو كاش في الملعب.') } : null]);
+      }
+      // الحضور: حصص فاتت من غير تسجيل، وأعذار أولياء الأمور، والغياب المتكرر
+      const miss = attMissing(d);
+      if (miss.length) {
+        const last = miss[miss.length - 1];
+        add('high', miss.length === 1 ? 'حضور حصة لسه ما اتسجّلش' : miss.length + ' حصص حضورها لسه ما اتسجّلش',
+          miss.slice(-3).reverse().map(x => x.g.name + ' ' + dayName(x.date)).join('، ') + (miss.length > 3 ? '، وغيرها' : '') + '.',
+          [{ label: 'سجّل الحضور', run: () => { attOpen(last.g.id, last.date, last.s.start_time); go('attendance'); }, primary: true }]);
+      }
+      for (const s of d.sessions) for (const r of s.attendance || []) {
+        if (r.status !== 'absent' || !r.excuse) continue;
+        const p = d.playerMap.get(r.player_id); if (!p) continue;
+        add('mid', 'عذر غياب من ولي أمر ' + p.full_name, dayName(s.date) + ': «' + r.excuse + '»',
+          [{ label: 'قبول العذر', run: () => acceptExcuse(s.id, r.player_id), primary: true }, { label: 'فتح الحصة', run: () => { attOpen(s.group_id, s.date, s.start_time); go('attendance'); } }]);
+      }
+      for (const p of d.myPlayers) {
+        const last2 = d.sessions.filter(s => !s.is_cancelled && (s.attendance || []).some(r => r.player_id === p.id)).slice(0, 2);
+        if (last2.length < 2 || !last2.every(s => s.attendance.find(r => r.player_id === p.id).status === 'absent')) continue;
+        const phone = p.parent?.phone || p.parent?.username;
+        const msg = 'أهلًا ' + (p.parent?.full_name || '') + '،\nمعك أكاديمية عزم. حبّينا نطمّن على ' + p.full_name.split(' ')[0] + '، لاحظنا غيابه آخر حصتين (' + dayName(last2[1].date) + ' و' + dayName(last2[0].date) + '). نتمنى يكون بخير 🌟\nلو فيه عذر تقدر تكتبه من حسابك: ' + U.PORTAL_URL;
+        add('mid', p.full_name + ' غاب آخر حصتين', 'غاب ' + dayName(last2[1].date) + ' و' + dayName(last2[0].date) + '. ' + (isSupport ? 'اطمّن عليه مع ولي الأمر.' : 'الدعم الفني بيتابع مع ولي الأمر.'),
+          [wa(phone, msg) ? { label: 'واتساب', href: wa(phone, msg) } : null]);
       }
       const order = { high: 0, mid: 1, low: 2 };
       return list.sort((a, b) => order[a.level] - order[b.level]);
@@ -313,81 +335,236 @@
           : '<p class="empty">' + (f === 'confirmed' ? 'مفيش زي مستني التسليم 👌' : 'مفيش طلبات هنا.') + '</p>');
     }
 
-    /* ---------- الحضور ---------- */
+    /* ---------- الحضور: الشهر ← اليوم ← المجموعة ← الطلاب ---------- */
+    const WEEK = [6, 0, 1, 2, 3, 4, 5]; // الأسبوع يبدأ السبت
+    const WD_SHORT = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+    const norm = s => String(s || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[ً-ْ]/g, '').toLowerCase().trim();
+    const minMonth = () => shiftMonth(monthStart(today()), -3);
     function sessionOf(gid, date, start) { return st.data.sessions.find(s => s.group_id === gid && s.date === date && s.start_time === start); }
-    function attInit(gid, date, start) {
-      const d = st.data; date = date || today();
-      let g = gid && d.groups.find(x => x.id === gid);
-      if (!g) g = d.groups.find(x => (x.group_slots || []).some(s => s.weekday === dowOf(date))) || d.groups[0];
-      st.att = { group: g ? g.id : '', date, slot: start || null, marks: null };
+    function slotsOn(date) {
+      const dow = dowOf(date);
+      return st.data.groups.flatMap(g => (g.group_slots || []).filter(s => s.weekday === dow).map(s => ({ g, s })))
+        .sort((a, b) => a.s.start_time.localeCompare(b.s.start_time) || a.g.name.localeCompare(b.g.name, 'ar'));
     }
-    function attContext() {
-      const d = st.data, a = st.att, g = d.groups.find(x => x.id === a.group);
-      const slots = (g ? g.group_slots || [] : []).filter(s => s.weekday === dowOf(a.date)).sort((x, y) => x.start_time.localeCompare(y.start_time));
-      const slot = slots.find(s => s.start_time === a.slot) || slots[0];
-      const session = slot && sessionOf(a.group, a.date, slot.start_time);
-      const roster = d.myPlayers.filter(p => p.group_id === a.group);
-      for (const r of (session && session.attendance) || []) if (!roster.some(p => p.id === r.player_id) && d.playerMap.get(r.player_id)) roster.push(d.playerMap.get(r.player_id));
-      if (!a.marks) { a.marks = {}; ((session && session.attendance) || []).forEach(r => { a.marks[r.player_id] = r.status; }); }
-      return { g, slots, slot, session, roster };
+    // لاعبين الحصة: اللي في المجموعة واشتراكهم شغّال يوم الحصة، ومعاهم أي حد اتسجّل له حضور فيها قبل كده
+    function rosterFor(gid, date, ses) {
+      const d = st.data;
+      const list = d.players.filter(p => p.group_id === gid && p.status === 'active' && (p.subscriptions || []).some(s => s.start_date <= date && s.end_date >= date));
+      for (const r of (ses && ses.attendance) || []) if (!list.some(p => p.id === r.player_id) && d.playerMap.get(r.player_id)) list.push(d.playerMap.get(r.player_id));
+      return list.sort((a, b) => a.full_name.localeCompare(b.full_name, 'ar'));
+    }
+    function slotState(g, s, date) {
+      const ses = sessionOf(g.id, date, s.start_time);
+      if (ses && ses.is_cancelled) return 'cancelled';
+      if (ses && (ses.attendance || []).length) return 'done';
+      if (date > today()) return 'future';
+      return rosterFor(g.id, date, ses).length ? 'missing' : 'empty';
+    }
+    function dayState(date) {
+      const states = slotsOn(date).map(({ g, s }) => slotState(g, s, date)).filter(x => x !== 'empty');
+      if (!states.length) return null;
+      if (states.includes('missing')) return date === today() ? 'today' : 'missing';
+      if (states.every(x => x === 'cancelled')) return 'cancelled';
+      if (states.includes('future')) return 'future';
+      return 'done';
+    }
+    // الحصص اللي فاتت وحضورها لسه ما اتسجّلش (من أول الشهور المحمّلة لحد امبارح)
+    function attMissing(d) {
+      if (d.missing) return d.missing;
+      const out = [], t = today();
+      for (let day = minMonth(); day < t; day = dayAfter(day)) slotsOn(day).forEach(({ g, s }) => { if (slotState(g, s, day) === 'missing') out.push({ g, s, date: day }); });
+      return (d.missing = out);
+    }
+    function attState() {
+      if (!st.att) st.att = { month: monthStart(today()), date: null, group: null, start: null, mode: 'except', marks: null, q: '', tab: 'record', rgroup: null };
+      return st.att;
+    }
+    function attOpen(gid, date, start) {
+      const a = attState();
+      Object.assign(a, { tab: 'record', month: monthStart(date), date, group: gid || null, start: start || null, marks: null, q: '' });
+      if (gid && !start) { const x = slotsOn(date).find(y => y.g.id === gid); a.start = x ? x.s.start_time : null; }
+      if (a.group && a.start) a.mode = defaultMode(sessionOf(a.group, date, a.start));
+    }
+    // الحصة المتسجّلة كلها حضور تفتح على «الكل حاضر»، وغير كده على «الكل ما عدا»
+    function defaultMode(ses) { const at = (ses && ses.attendance) || []; return at.length && at.every(r => r.status === 'present') ? 'all' : 'except'; }
+    function attCtx() {
+      const d = st.data, a = st.att, g = a && d.groups.find(x => x.id === a.group);
+      const slot = g && (g.group_slots || []).find(s => s.start_time === a.start && s.weekday === dowOf(a.date));
+      if (!slot) return null;
+      const ses = sessionOf(g.id, a.date, slot.start_time), roster = rosterFor(g.id, a.date, ses);
+      if (!a.marks) { a.marks = {}; roster.forEach(p => { a.marks[p.id] = 'present'; }); ((ses && ses.attendance) || []).forEach(r => { a.marks[r.player_id] = r.status; }); }
+      return { g, slot, ses, roster };
     }
     function attCounts(roster) {
-      const m = st.att.marks, c = { present: 0, absent: 0, excused: 0 };
-      roster.forEach(p => { if (m[p.id]) c[m[p.id]]++; });
-      const left = roster.length - c.present - c.absent - c.excused;
-      return 'حاضر ' + c.present + ' · غايب ' + c.absent + ' · بعذر ' + c.excused + (left ? ' · <b>باقي ' + left + '</b>' : ' · ✓ الكل اتسجّل');
+      const a = st.att, c = { present: 0, absent: 0, excused: 0 };
+      roster.forEach(p => { c[a.mode === 'all' ? 'present' : a.marks[p.id] || 'present']++; });
+      return '<b class="c-ok">حاضر ' + c.present + '</b><b class="c-bad">غايب ' + c.absent + '</b>' + (c.excused ? '<b class="c-warn">بعذر ' + c.excused + '</b>' : '');
+    }
+    // غاب في آخر حصة متسجّلة قبل اليوم ده؟ (يظهر أول القائمة)
+    function absentLast(pid, date) {
+      const prev = st.data.sessions.find(s => s.date < date && !s.is_cancelled && (s.attendance || []).some(r => r.player_id === pid));
+      const r = prev && prev.attendance.find(x => x.player_id === pid);
+      return !!(r && r.status === 'absent');
+    }
+    function monthNav(m) {
+      const prev = shiftMonth(m, -1), next = shiftMonth(m, 1), max = shiftMonth(monthStart(today()), 1);
+      return '<div class="att-month"><button type="button" class="btn btn-ghost btn-sm" data-att-month="' + prev + '"' + (prev < minMonth() ? ' disabled' : '') + ' aria-label="الشهر اللي فات">→</button>' +
+        '<b>' + monthName(m) + '</b><button type="button" class="btn btn-ghost btn-sm" data-att-month="' + next + '"' + (next > max ? ' disabled' : '') + ' aria-label="الشهر الجاي">←</button></div>';
+    }
+    const DAY_LABEL = { done: 'الحضور متسجّل', missing: 'الحضور ناقص', today: 'حصة النهارده', future: 'حصة جاية', cancelled: 'ملغية' };
+    function attCalendar(d) {
+      const a = st.att, m = a.month, t = today();
+      const first = toDate(m), lead = WEEK.indexOf(first.getDay()), days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+      let cells = '', done = 0, missing = 0;
+      for (let i = 0; i < lead; i++) cells += '<span class="att-cell blank" aria-hidden="true"></span>';
+      for (let n = 1; n <= days; n++) {
+        const date = m.slice(0, 8) + String(n).padStart(2, '0'), s = dayState(date);
+        if (s === 'done') done++;
+        if (s === 'missing') missing++;
+        cells += s ? '<button type="button" class="att-cell is-' + s + (date === t ? ' is-now' : '') + (date === a.date ? ' on' : '') + '" data-att-day="' + date + '" aria-label="' + esc(dayName(date) + ': ' + DAY_LABEL[s]) + '"' + (date === a.date ? ' aria-current="date"' : '') + '><b>' + n + '</b><i aria-hidden="true"></i></button>'
+          : '<span class="att-cell' + (date === t ? ' is-now' : '') + '"><b>' + n + '</b></span>';
+      }
+      const miss = attMissing(d), latest = miss[miss.length - 1];
+      const todaySlots = slotsOn(t).filter(({ g, s }) => slotState(g, s, t) !== 'empty');
+      return (miss.length ? '<div class="c-banner att-warn"><b>' + (miss.length === 1 ? 'حصة واحدة حضورها لسه ما اتسجّلش' : miss.length + ' حصص حضورها لسه ما اتسجّلش') + '</b><span>آخرها ' + esc(latest.g.name + ' · ' + dayName(latest.date)) + '. لو الحصة ما اتلعبتش، افتحها واضغط «إلغاء الحصة».</span>' +
+          '<button type="button" class="btn btn-gold btn-sm" data-att-day="' + latest.date + '">افتح اليوم</button></div>' : '') +
+        (todaySlots.length && a.date !== t ? '<button type="button" class="att-today" data-att-day="' + t + '"><b>حصص النهارده</b><span>' + todaySlots.map(x => esc(x.g.name)).join(' · ') + ' · ' + U.t12(todaySlots[0].s.start_time) + '</span><i aria-hidden="true">←</i></button>' : '') +
+        '<section class="c-card att-cal">' + monthNav(m) +
+        '<div class="att-grid"><div class="att-week" aria-hidden="true">' + WEEK.map(w => '<span>' + WD_SHORT[w] + '</span>').join('') + '</div><div class="att-days">' + cells + '</div></div>' +
+        '<div class="att-legend"><span class="is-done">متسجّل</span><span class="is-missing">ناقص</span><span class="is-future">جاية</span><span class="is-cancelled">ملغية</span></div>' +
+        '<p class="muted att-msum">' + monthName(m) + ': ' + done + (done === 1 ? ' يوم متسجّل' : ' أيام متسجّلة') + (missing ? ' · <b class="c-bad">' + missing + ' ناقص</b>' : '') + '</p></section>' +
+        (a.date ? '' : '<p class="hint att-hint">اضغط على يوم ملوّن في التقويم علشان تسجّل حضوره.</p>');
+    }
+    function attDay(d) {
+      const a = st.att, list = slotsOn(a.date).filter(({ g, s }) => slotState(g, s, a.date) !== 'empty');
+      const LBL = { missing: ['لسه ما اتسجّلش', 'warn'], future: ['لسه ما جاتش', 'off'], cancelled: ['ملغية', 'bad'], empty: ['مفيش لاعبين', 'off'] };
+      return '<section class="c-block att-day" id="att-day"><h3>' + esc(fullDate(a.date)) + '</h3>' + (list.length ? '<div class="att-groups">' + list.map(({ g, s }) => {
+        const ses = sessionOf(g.id, a.date, s.start_time), state = slotState(g, s, a.date), n = rosterFor(g.id, a.date, ses).length;
+        const at = (ses && ses.attendance) || [], pres = at.filter(x => x.status === 'present').length;
+        return '<button type="button" class="att-group is-' + state + '" data-att-open="' + g.id + '|' + s.start_time + '" style="--gc:rgb(' + esc(g.color || '213,166,62') + ')"><span class="att-gname"><b>' + esc(g.name) + '</b><span class="muted">' + U.t12(s.start_time) + ' · ' + n + ' لاعب</span></span>' +
+          (state === 'done' ? badge('حضر ' + pres + ' من ' + at.length, 'ok') : badge(LBL[state][0], LBL[state][1])) + '<i aria-hidden="true">←</i></button>';
+      }).join('') + '</div>' : '<p class="empty">مفيش حصص لمجموعاتك في اليوم ده.</p>') + '</section>';
+    }
+    function trayHtml(roster) {
+      const m = st.att.marks, out = roster.filter(p => m[p.id] !== 'present');
+      if (!out.length) return '<p class="muted att-tray-empty">مفيش غياب لحد دلوقتي. اكتب أول حروف اسم الغايب أو اضغط عليه من القائمة.</p>';
+      return '<span class="att-tray-h">الغايبين (' + out.length + ')</span>' + out.map(p => '<span class="att-chip is-' + m[p.id] + '"><button type="button" data-att-cycle="' + p.id + '" title="اضغط للتبديل بين غايب وبعذر">' + esc(p.full_name.split(' ').slice(0, 2).join(' ')) + ' <em>' + (m[p.id] === 'excused' ? 'بعذر' : 'غايب') + '</em></button>' +
+        '<button type="button" class="x" data-att-x="' + p.id + '" aria-label="رجّع ' + esc(p.full_name) + ' حاضر">✕</button></span>').join('');
+    }
+    function namesHtml(roster) {
+      const a = st.att, m = a.marks, q = norm(a.q);
+      // مع البحث: اللي اسمه بيبدأ بالحروف الأول، بعده اللي أي كلمة في اسمه بتبدأ بيها، بعده اللي فيه الحروف
+      const score = p => { if (!q) return 0; const n = norm(p.full_name); return n.startsWith(q) ? 3 : n.split(' ').some(w => w.startsWith(q)) ? 2 : n.includes(q) ? 1 : -1; };
+      const list = roster.map(p => ({ p, sc: score(p), last: absentLast(p.id, a.date) })).filter(x => x.sc >= 0)
+        .sort((x, y) => (y.sc - x.sc) || (y.last - x.last) || x.p.full_name.localeCompare(y.p.full_name, 'ar'));
+      if (!list.length) return '<p class="empty">مفيش لاعب بالاسم ده في المجموعة.</p>';
+      return list.map(({ p, last }) => '<button type="button" class="att-name' + (m[p.id] !== 'present' ? ' is-' + m[p.id] : '') + '" data-att-toggle="' + p.id + '" aria-pressed="' + (m[p.id] !== 'present') + '">' +
+        '<span>' + esc(p.full_name) + '</span>' + (last ? '<small>غاب المرة اللي فاتت</small>' : '') + '</button>').join('');
+    }
+    function attBody(roster) {
+      const a = st.att, m = a.marks;
+      if (a.mode === 'all') return '<section class="c-card att-allcard"><b>✓ ' + (roster.length === 1 ? 'اللاعب حاضر' : roster.length === 2 ? 'اللاعبين الاتنين حاضرين' : 'كل الـ' + roster.length + ' لاعب حاضرين') + '</b><p class="muted">اضغط «حفظ الحضور» وخلاص. لو فيه حد غايب اختار «الكل حاضر ما عدا…».</p>' +
+        '<p class="att-allnames">' + roster.map(p => esc(p.full_name.split(' ')[0])).join(' · ') + '</p></section>';
+      if (a.mode === 'each') return '<ul class="att-rows">' + roster.map(p => '<li><span>' + esc(p.full_name) + '</span><div class="att-dots" role="group" aria-label="حضور ' + esc(p.full_name) + '">' +
+        [['present', '✓', 'حاضر'], ['absent', '✗', 'غايب'], ['excused', 'ع', 'بعذر']].map(([k, sym, l]) => '<button type="button" class="d-' + k + (m[p.id] === k ? ' on' : '') + '" aria-pressed="' + (m[p.id] === k) + '" title="' + l + '" aria-label="' + l + '" data-att-mark="' + p.id + ':' + k + '">' + sym + '</button>').join('') + '</div></li>').join('') + '</ul>';
+      return '<div class="att-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" data-att-q placeholder="اكتب أول حروف اسم الغايب…" value="' + esc(a.q) + '" aria-label="بحث عن لاعب غايب" autocomplete="off" enterkeyhint="done"></div>' +
+        '<div class="att-tray" data-att-tray aria-live="polite">' + trayHtml(roster) + '</div><div class="att-names" data-att-names>' + namesHtml(roster) + '</div>';
+    }
+    function attSession(d) {
+      const a = st.att, ctx = attCtx();
+      if (!ctx) { a.group = a.start = null; return attCalendar(d) + (a.date ? attDay(d) : ''); }
+      const { g, slot, ses, roster } = ctx, future = a.date > today(), at = (ses && ses.attendance) || [];
+      const head = '<div class="att-sess-head"><button type="button" class="btn btn-ghost btn-sm" data-att-back>→ رجوع</button><div><h3>' + esc(g.name) + '</h3><p class="muted">' + esc(fullDate(a.date)) + ' · ' + U.t12(slot.start_time) + ' · ' + roster.length + ' لاعب</p></div>' +
+        (ses && ses.is_cancelled ? badge('الحصة ملغية', 'bad') : at.length ? badge('متسجّل · تقدر تعدّل', 'ok') : future ? badge('لسه ما جاتش', 'off') : badge('لسه ما اتسجّلش', 'warn')) + '</div>';
+      if (ses && ses.is_cancelled) return head + '<section class="c-card"><p class="muted">الحصة دي اتلغت، ومش بتتحسب في نسبة حضور اللاعبين.</p><div class="prow-actions"><button type="button" class="btn btn-gold btn-sm" data-att-save="restore">إرجاع الحصة</button></div></section>';
+      if (future) return head + '<section class="c-card"><p class="muted">الحضور يتسجّل يوم الحصة. لو الحصة دي مش هتتلعب تقدر تلغيها من دلوقتي.</p><div class="prow-actions"><button type="button" class="btn btn-danger btn-sm" data-att-save="cancel">إلغاء الحصة</button></div></section>';
+      if (!roster.length) return head + '<p class="empty">مفيش لاعبين اشتراكهم شغّال يوم الحصة دي.</p>';
+      const excuses = at.filter(r => r.status === 'absent' && r.excuse);
+      const modes = [['all', 'الكل حاضر', '✓'], ['except', 'الكل حاضر ما عدا…', '−'], ['each', 'تسجيل فردي', '☰']];
+      return head + (excuses.length ? '<section class="att-excuses">' + excuses.map(r => {
+          const p = d.playerMap.get(r.player_id);
+          return '<div class="att-excuse"><div><b>عذر من ولي أمر ' + esc(p ? p.full_name : '') + '</b><p>«' + esc(r.excuse) + '»</p></div><button type="button" class="btn btn-gold btn-sm" data-att-accept="' + ses.id + '|' + r.player_id + '">قبول العذر</button></div>';
+        }).join('') + '</section>' : '') +
+        '<div class="att-modes" role="radiogroup" aria-label="طريقة التسجيل">' + modes.map(([k, l, ic]) => '<button type="button" role="radio" aria-checked="' + (a.mode === k) + '" data-att-mode="' + k + '"' + (a.mode === k ? ' class="on"' : '') + '><i aria-hidden="true">' + ic + '</i>' + l + '</button>').join('') + '</div>' +
+        '<div data-att-body>' + attBody(roster) + '</div>' +
+        '<div class="att-bar"><span class="att-counts" data-att-counts>' + attCounts(roster) + '</span><button type="button" class="btn btn-gold" data-att-save="save">حفظ الحضور</button></div>' +
+        '<div class="prow-actions att-more"><button type="button" class="btn btn-ghost btn-sm" data-att-save="cancel">الحصة ما اتلعبتش؟ إلغاء الحصة</button></div>';
+    }
+    // تحديث الغايبين والقائمة والعدّاد في مكانهم (من غير ما الصفحة ترجع لفوق أو خانة البحث تقفل)
+    function attRefresh(list) {
+      const ctx = attCtx(); if (!ctx) return;
+      const set = (sel, html) => { const el = root.querySelector(sel); if (el) el.innerHTML = html; };
+      set('[data-att-tray]', trayHtml(ctx.roster));
+      if (list !== false) set('[data-att-names]', namesHtml(ctx.roster));
+      set('[data-att-counts]', attCounts(ctx.roster));
+    }
+    function attReport(d) {
+      const a = st.att;
+      if (!a.rgroup || !d.groups.some(g => g.id === a.rgroup)) a.rgroup = d.groups[0].id;
+      const m = a.month, end = shiftMonth(m, 1), g = d.groups.find(x => x.id === a.rgroup);
+      const sess = d.sessions.filter(s => s.group_id === g.id && s.date >= m && s.date < end && !s.is_cancelled && (s.attendance || []).length)
+        .sort((x, y) => (x.date + x.start_time).localeCompare(y.date + y.start_time));
+      const ids = new Set();
+      sess.forEach(s => s.attendance.forEach(r => ids.add(r.player_id)));
+      d.players.forEach(p => { if (p.group_id === g.id && p.status === 'active' && (p.subscriptions || []).some(s => s.start_date < end && s.end_date >= m)) ids.add(p.id); });
+      const SYM = { present: '✓', absent: '✗', excused: 'ع' };
+      const rows = [...ids].map(id => d.playerMap.get(id)).filter(Boolean).sort((x, y) => x.full_name.localeCompare(y.full_name, 'ar')).map(p => {
+        const cells = sess.map(s => { const r = s.attendance.find(x => x.player_id === p.id); return r ? r.status : null; });
+        const total = cells.filter(Boolean).length, pres = cells.filter(c => c === 'present').length;
+        return { p, cells, total, pres, pct: total ? Math.round(pres / total * 100) : null };
+      });
+      const tone = pct => pct == null ? '' : pct >= 75 ? 'ok' : pct >= 50 ? 'warn' : 'bad';
+      const withPct = rows.filter(r => r.pct != null), avg = withPct.length ? Math.round(withPct.reduce((s, r) => s + r.pct, 0) / withPct.length) : null;
+      const low = withPct.filter(r => r.pct < 50).length;
+      st.attOut = { title: 'حضور ' + g.name + ' · ' + monthName(m), columns: ['اللاعب', ...sess.map(s => U.fmt(s.date)), 'حضر', 'من', 'النسبة'],
+        rows: rows.map(r => [r.p.full_name, ...r.cells.map(c => c ? ATT[c][0] : '—'), r.pres, r.total, r.pct == null ? '—' : r.pct + '%']) };
+      const exp = window.AZM_SUPERVISOR_EXPORT && rows.length && sess.length;
+      return monthNav(m) + '<div class="chips att-rgroups">' + d.groups.map(x => '<button type="button" data-att-rgroup="' + x.id + '"' + (x.id === g.id ? ' class="on"' : '') + '>' + esc(x.name) + '</button>').join('') + '</div>' +
+        '<div class="kpis coach-kpis att-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + sess.length + '</b><span>حصة متسجّلة</span></div>' +
+        '<div class="kpi" style="--c:var(--' + (avg == null ? 'blue' : avg >= 75 ? 'green' : avg >= 50 ? 'yellow' : 'red') + ')"><b>' + (avg == null ? '—' : avg + '%') + '</b><span>متوسط الحضور</span></div>' +
+        '<div class="kpi" style="--c:var(--red)"><b>' + low + '</b><span>حضوره أقل من النص</span></div></div>' +
+        (!sess.length ? '<p class="empty">لسه مفيش حصص متسجّلة لمجموعة ' + esc(g.name) + ' في ' + monthName(m) + '.</p>'
+          : '<div class="att-matrix-wrap"><table class="att-matrix"><thead><tr><th scope="col">اللاعب</th>' + sess.map(s => '<th scope="col"><span>' + WD_SHORT[dowOf(s.date)] + '</span>' + +s.date.slice(8) + '</th>').join('') + '<th scope="col">النسبة</th></tr></thead><tbody>' +
+            rows.map(r => '<tr><th scope="row">' + esc(r.p.full_name) + '</th>' + r.cells.map(c => '<td class="m-' + (c || 'none') + '"' + (c ? ' title="' + ATT[c][0] + '"' : '') + '>' + (c ? SYM[c] : '·') + '</td>').join('') +
+              '<td class="m-pct ' + tone(r.pct) + '">' + (r.pct == null ? '—' : r.pct + '%') + '</td></tr>').join('') + '</tbody></table></div>' +
+            '<p class="muted att-key">✓ حاضر · ✗ غايب · ع بعذر · النسبة = الحضور من الحصص المتسجّلة للاعب</p>') +
+        (exp ? '<div class="prow-actions"><button type="button" class="btn btn-ghost btn-sm" data-att-export="xlsx">تنزيل Excel</button><button type="button" class="btn btn-ghost btn-sm" data-att-export="pdf">طباعة أو PDF</button></div>' : '');
     }
     function viewAttendance(d) {
-      if (!st.att) attInit();
-      const a = st.att, { g, slots, slot, session, roster } = attContext(), future = a.date > today();
-      let body = '<form class="c-filters" data-att-pick><select name="group" aria-label="المجموعة">' + d.groups.map(x => '<option value="' + x.id + '"' + (x.id === a.group ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select>' +
-        '<input type="date" name="date" aria-label="تاريخ الحصة" value="' + a.date + '"></form>';
-      if (!g) return '<h2 class="page-title">الحضور</h2><p class="empty">مفيش مجموعات مربوطة بحسابك.</p>';
-      if (slots.length > 1) body += '<div class="chips" style="margin-bottom:12px">' + slots.map(s => '<button type="button" data-att-slot="' + s.start_time + '"' + (s === slot ? ' class="on"' : '') + '>' + U.t12(s.start_time) + '</button>').join('') + '</div>';
-      if (!slot) {
-        body += '<p class="empty">مفيش حصة لمجموعة ' + esc(g.name) + ' يوم ' + DAYS[dowOf(a.date)] + '.<br>مواعيدها: ' + esc(U.slotsText(g.group_slots)) + '</p>';
-      } else {
-        body += '<section class="c-card"><div class="c-head"><h3>' + esc(g.name) + ' · ' + esc(dayName(a.date)) + ' · ' + U.t12(slot.start_time) + '</h3>' +
-          (session ? session.is_cancelled ? badge('الحصة ملغية', 'bad') : badge('الحضور متسجّل', 'ok') : badge('لسه ما اتسجّلش', 'off')) + '</div>';
-        if (session && session.is_cancelled) {
-          body += '<p class="muted">الحصة دي اتلغت، ومش بتتحسب في نسبة حضور اللاعبين.</p><div class="prow-actions"><button type="button" class="btn btn-gold btn-sm" data-att-save="restore">إرجاع الحصة</button></div>';
-        } else if (!roster.length) {
-          body += '<p class="empty">مفيش لاعبين نشطين في المجموعة دي.</p>';
-        } else {
-          body += '<p class="muted" data-att-counts>' + attCounts(roster) + '</p>' +
-            (future ? '<p class="hint">الحصة لسه ما جاتش. تقدر تلغيها من دلوقتي، والحضور يتسجّل يوم الحصة.</p>' : '') +
-            '<ul class="att-list">' + roster.map(p => '<li data-att-row="' + p.id + '"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><b>' + esc(p.full_name) + '</b><div class="att-pick" role="group" aria-label="حضور ' + esc(p.full_name) + '">' +
-              Object.entries(ATT).map(([k, [l, c]]) => '<button type="button" class="att-' + c + (a.marks[p.id] === k ? ' on' : '') + '" aria-pressed="' + (a.marks[p.id] === k) + '" data-att-mark="' + p.id + ':' + k + '"' + (future ? ' disabled' : '') + '>' + l + '</button>').join('') + '</div></li>').join('') + '</ul>' +
-            '<div class="prow-actions">' + (future ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-att-all>الكل حاضر</button><button type="button" class="btn btn-gold btn-sm" data-att-save="save">حفظ الحضور</button>') +
-            '<button type="button" class="btn btn-danger btn-sm" data-att-save="cancel">إلغاء الحصة</button></div>';
-        }
-        body += '</section>';
-      }
-      const recent = d.sessions.slice(0, 10);
-      body += '<section class="c-block"><h3>آخر الحصص</h3>' + (recent.length ? '<ul class="c-items">' + recent.map(s => {
-        const gr = d.allGroups.find(x => x.id === s.group_id) || {}, at = s.attendance || [];
-        return '<li><b>' + esc(gr.name || '') + '</b><span>' + esc(dayName(s.date)) + ' · ' + U.t12(s.start_time) + ' · ' + (s.is_cancelled ? 'ملغية' : 'حضر ' + at.filter(x => x.status === 'present').length + ' من ' + at.length) + '</span>' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-coach-att="' + s.group_id + '|' + s.date + '|' + s.start_time + '">فتح</button></li>';
-      }).join('') + '</ul>' : '<p class="empty">لسه مفيش حصص متسجّلة.</p>') + '</section>';
-      return '<h2 class="page-title">الحضور</h2><p class="muted" style="margin-bottom:12px">اختار المجموعة واليوم، وعلّم كل لاعب. ولي الأمر يشوف حضور ابنه من حسابه.</p>' + body;
+      const a = attState();
+      if (!d.groups.length) return '<h2 class="page-title">الحضور</h2><p class="empty">مفيش مجموعات مربوطة بحسابك.</p>';
+      const tabs = '<div class="att-tabs" role="tablist">' + [['record', 'تسجيل الحضور'], ['report', 'تقرير الشهر']].map(([k, l]) =>
+        '<button type="button" role="tab" aria-selected="' + (a.tab === k) + '" data-att-tab="' + k + '"' + (a.tab === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>';
+      let body;
+      if (a.tab === 'report') body = attReport(d);
+      else if (a.date && a.group && a.start) body = attSession(d);
+      else body = attCalendar(d) + (a.date ? attDay(d) : '');
+      return '<h2 class="page-title">الحضور</h2>' + tabs + body;
     }
     async function saveAttendance(btn, mode) {
-      const a = st.att, { g, slot, roster } = attContext();
-      if (mode === 'save') {
-        const missing = roster.filter(p => !a.marks[p.id]).length;
-        if (missing) { U.toast('باقي ' + missing + (missing === 1 ? ' لاعب' : ' لاعبين') + ' ما اتحددش حضورهم'); return; }
-      }
-      if (mode === 'cancel' && !window.confirm('تلغي حصة ' + g.name + ' يوم ' + dayName(a.date) + '؟')) return;
+      const a = st.att, ctx = attCtx(); if (!ctx) return;
+      const { g, slot, roster } = ctx;
+      if (mode === 'cancel' && !window.confirm('تلغي حصة ' + g.name + ' يوم ' + dayName(a.date) + '؟ مش هتتحسب في نسبة الحضور.')) return;
       U.busy(btn, true, 'جاري الحفظ…');
-      const s = await sb.from('sessions').upsert({ group_id: g.id, date: a.date, start_time: slot.start_time, end_time: slot.end_time, is_cancelled: mode === 'cancel' }, { onConflict: 'group_id,date,start_time' }).select('id').single();
-      if (s.error) { U.busy(btn, false); console.error(s.error); U.toast(U.friendly(s.error)); return; }
+      let absent = 0;
       if (mode === 'save') {
-        const rows = roster.map(p => ({ session_id: s.data.id, player_id: p.id, status: a.marks[p.id], recorded_by: profile.id }));
-        const r = await sb.from('attendance').upsert(rows, { onConflict: 'session_id,player_id' });
-        if (r.error) { U.busy(btn, false); console.error(r.error); U.toast(U.friendly(r.error)); return; }
+        const marks = {};
+        roster.forEach(p => { marks[p.id] = a.mode === 'all' ? 'present' : a.marks[p.id] || 'present'; if (marks[p.id] === 'absent') absent++; });
+        const r = await sb.rpc('coach_save_attendance', { p_group: g.id, p_date: a.date, p_start: slot.start_time, p_marks: marks });
+        if (r.error) { U.busy(btn, false); console.error(r.error); U.toast(/future/.test(r.error.message) ? 'الحضور يتسجّل يوم الحصة.' : /not your group/.test(r.error.message) ? 'المجموعة دي مش مربوطة بحسابك.' : U.friendly(r.error)); return; }
+      } else {
+        const s = await sb.from('sessions').upsert({ group_id: g.id, date: a.date, start_time: slot.start_time, end_time: slot.end_time, is_cancelled: mode === 'cancel' }, { onConflict: 'group_id,date,start_time' }).select('id').single();
+        if (s.error) { U.busy(btn, false); console.error(s.error); U.toast(U.friendly(s.error)); return; }
       }
-      U.toast(mode === 'save' ? 'اتحفظ الحضور' : mode === 'cancel' ? 'اتلغت الحصة' : 'رجعت الحصة');
-      a.marks = null; await reload(true);
+      U.toast(mode === 'save' ? 'اتحفظ حضور ' + g.name + ' ✓' + (absent ? ' · ' + (absent === 1 ? 'غايب واحد، وولي أمره هيشوف تنبيه' : absent + ' غايبين، وأولياء أمورهم هيشوفوا تنبيه') : '') : mode === 'cancel' ? 'اتلغت الحصة' : 'رجعت الحصة');
+      a.group = a.start = null; a.marks = null; a.q = '';
+      await reload(true);
+      const day = root.querySelector('#att-day'); if (day) day.scrollIntoView({ block: 'start' });
+    }
+    async function acceptExcuse(sid, pid) {
+      const r = await sb.rpc('coach_accept_excuse', { p_session: sid, p_player: pid });
+      if (r.error) { console.error(r.error); U.toast(U.friendly(r.error)); return; }
+      U.toast('اتقبل العذر، والغياب بقى «بعذر»'); if (st.att) st.att.marks = null; reload(true);
     }
 
     /* ---------- التقارير الشهرية ---------- */
@@ -689,7 +866,8 @@
     function go(section) { if (section !== st.section) U.navPush({ kind: 'coach', section }); st.section = section; render(); }
     root.onclick = async e => {
       const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
-        '[data-uni-deliver], [data-uni-filter], [data-coach-att], [data-att-slot], [data-att-mark], [data-att-all], [data-att-save], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del]');
+        '[data-uni-deliver], [data-uni-filter], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
+        '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del]');
       if (!t || t.disabled) return;
       e.preventDefault();
       const d = st.data;
@@ -703,22 +881,48 @@
       }
       if (t.dataset.uniFilter) { st.uni = t.dataset.uniFilter; render(); return; }
       if (t.dataset.attMark) {
-        // تعليم الحضور يتحدّث في مكانه من غير ما الصفحة ترجع لفوق
+        // التسجيل الفردي يتحدّث في مكانه من غير ما الصفحة ترجع لفوق
         const [pid, status] = t.dataset.attMark.split(':');
         st.att.marks[pid] = status;
         t.parentNode.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t); });
-        const c = root.querySelector('[data-att-counts]'); if (c) c.innerHTML = attCounts(attContext().roster);
-        return;
+        attRefresh(false); return;
       }
-      if (t.hasAttribute('data-att-all')) {
-        const { roster } = attContext();
-        roster.forEach(p => { st.att.marks[p.id] = 'present'; });
-        root.querySelectorAll('[data-att-mark]').forEach(b => { const on = b.dataset.attMark.endsWith(':present'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-        const c = root.querySelector('[data-att-counts]'); if (c) c.innerHTML = attCounts(roster);
-        return;
+      if (t.dataset.attToggle || t.dataset.attCycle || t.dataset.attX) {
+        const m = st.att.marks, input = root.querySelector('[data-att-q]');
+        if (t.dataset.attToggle) {
+          const pid = t.dataset.attToggle; m[pid] = m[pid] === 'present' ? 'absent' : 'present';
+          // بعد ما يختار من البحث تفضى الخانة علشان يكتب اسم الغايب اللي بعده
+          if (st.att.q) { st.att.q = ''; if (input) { input.value = ''; input.focus(); } }
+        } else if (t.dataset.attCycle) { const pid = t.dataset.attCycle; m[pid] = m[pid] === 'absent' ? 'excused' : 'absent'; }
+        else m[t.dataset.attX] = 'present';
+        attRefresh(); return;
       }
-      if (t.dataset.coachAtt) { const [g, date, start] = t.dataset.coachAtt.split('|'); attInit(g, date, start); if (st.section === 'attendance') render(); else go('attendance'); }
-      else if (t.dataset.attSlot) { st.att.slot = t.dataset.attSlot; st.att.marks = null; render(); }
+      if (t.dataset.coachAtt) { const [g, date, start] = t.dataset.coachAtt.split('|'); attOpen(g, date, start); if (st.section === 'attendance') render(); else go('attendance'); }
+      else if (t.dataset.attTab) { attState().tab = t.dataset.attTab; render(); }
+      else if (t.dataset.attMonth) { const a = attState(); a.month = t.dataset.attMonth; a.date = a.group = a.start = null; render(); }
+      else if (t.dataset.attDay) {
+        const a = attState(); Object.assign(a, { tab: 'record', month: monthStart(t.dataset.attDay), date: t.dataset.attDay, group: null, start: null, marks: null });
+        // يوم فيه حصة واحدة بس يفتح على طول
+        const list = slotsOn(a.date).filter(({ g, s }) => slotState(g, s, a.date) !== 'empty');
+        if (list.length === 1) attOpen(list[0].g.id, a.date, list[0].s.start_time);
+        render(); const day = root.querySelector('#att-day'); if (day) day.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }
+      else if (t.dataset.attOpen) { const [g, start] = t.dataset.attOpen.split('|'); attOpen(g, st.att.date, start); render(); }
+      else if (t.hasAttribute('data-att-back')) { const a = st.att; a.group = a.start = null; a.marks = null; a.q = ''; render(); const day = root.querySelector('#att-day'); if (day) day.scrollIntoView({ block: 'start' }); }
+      else if (t.dataset.attMode) {
+        st.att.mode = t.dataset.attMode;
+        root.querySelectorAll('[data-att-mode]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+        const ctx = attCtx(), box = root.querySelector('[data-att-body]');
+        if (ctx && box) { box.innerHTML = attBody(ctx.roster); attRefresh(false); if (st.att.mode === 'except') { const q = box.querySelector('[data-att-q]'); if (q && window.matchMedia('(min-width: 960px)').matches) q.focus(); } }
+      }
+      else if (t.dataset.attAccept) { const [sid, pid] = t.dataset.attAccept.split('|'); acceptExcuse(sid, pid); }
+      else if (t.dataset.attRgroup) { st.att.rgroup = t.dataset.attRgroup; render(); }
+      else if (t.dataset.attExport) {
+        const out = st.attOut, X = window.AZM_SUPERVISOR_EXPORT; if (!out || !X) return;
+        if (t.dataset.attExport === 'xlsx') X.excel(out, 'azm-attendance-' + st.att.month.slice(0, 7));
+        else X.print(out.title, monthName(st.att.month), '<table><thead><tr>' + out.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
+          out.rows.map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table>');
+      }
       else if (t.dataset.attSave) saveAttendance(t, t.dataset.attSave);
       else if (t.dataset.coachMonth) { st.month = t.dataset.coachMonth; render(); }
       else if (t.dataset.coachReport) { const p = d.playerMap.get(t.dataset.coachReport); if (p) reportModal(p); }
@@ -744,15 +948,21 @@
         U.toast('اتحذف الطلب'); reload(true);
       }
     };
-    root.onchange = e => {
-      const f = e.target.closest('[data-att-pick]');
-      if (!f) return;
-      if (!f.date.value) return;
-      st.att = { group: f.group.value, date: f.date.value, slot: null, marks: null };
-      render();
+    // البحث عن الغايب: القائمة تتصفّى مع الكتابة، وEnter يختار أول اسم
+    root.oninput = e => {
+      if (!e.target.matches('[data-att-q]') || !st.att) return;
+      st.att.q = e.target.value;
+      const ctx = attCtx(), box = root.querySelector('[data-att-names]');
+      if (ctx && box) box.innerHTML = namesHtml(ctx.roster);
+    };
+    root.onkeydown = e => {
+      if (e.key !== 'Enter' || !e.target.matches('[data-att-q]')) return;
+      e.preventDefault();
+      // Enter يختار أول اسم في النتيجة (الأقرب للحروف المكتوبة)
+      const first = root.querySelector('[data-att-names] [data-att-toggle]');
+      if (first && st.att.q.trim()) first.click();
     };
     root.onsubmit = async e => {
-      if (e.target.closest('[data-att-pick]')) { e.preventDefault(); return; }
       const news = e.target.closest('[data-coach-news-form]');
       if (news) {
         e.preventDefault();

@@ -202,7 +202,8 @@
       body.textContent = 'نفحص المنصة…';
       const today = todayRiyadh();
       const head = (table) => sb.from(table).select('id', { count: 'exact', head: true });
-      const [counts, found] = await Promise.all([
+      const since = new Date(Date.now() - 3 * 864e5).toISOString();
+      const [counts, found, absent] = await Promise.all([
         Promise.all([
           head('registration_requests').eq('status', 'pending'),
           head('salla_orders').eq('status', 'available'),
@@ -210,7 +211,10 @@
           head('subscriptions').lte('start_date', today).gte('end_date', today),
           head('uniform_orders').eq('status', 'pending')
         ]),
-        findProblems()
+        findProblems(),
+        // غياب آخر 3 أيام: الدعم يطمّن على اللاعب برسالة جاهزة (الرسائل عند الدعم بس)
+        sb.from('attendance').select('session_id, player_id, status, excuse, recorded_at, session:sessions(date, start_time, is_cancelled, group:groups(name)), player:players(full_name, parent:profiles!players_parent_id_fkey(full_name, username, phone))')
+          .eq('status', 'absent').gte('recorded_at', since).order('recorded_at', { ascending: false }).limit(40)
       ]);
       const n = i => counts[i].error ? '—' : counts[i].count ?? 0;
       const { list, failed, pending, locked } = found;
@@ -229,9 +233,24 @@
         stat('parents:active', 'اللاعبون النشطون', n(2)) + stat('parents:active', 'الاشتراكات الجارية', n(3)) + '</div>' +
         '<div class="sup-section"><div class="sup-section-head"><h3 class="sup-h">أهم المشاكل</h3>' + (list.length > 5 ? button('كل المشاكل (' + list.length + ')', 'data-area="problems"') : '') + '</div>' +
         (list.length ? issuesHtml(list, 5) : '<p class="support-empty">مفيش مشاكل دلوقتي 👌</p>') + '</div>' +
+        absencesHtml(absent) +
         '<div class="support-quick"><h3>إجراءات سريعة</h3><div class="support-actions">' +
         button('مراجعة طلبات التسجيل', 'data-support-requests', 'btn-gold') + button('إصدار رمز تفعيل', 'data-create-invite') +
         button('إضافة مشترك (لوحة المدرب)', 'data-open-coach="new"') + '</div></div>';
+    }
+
+    function absencesHtml(res) {
+      if (res.error) console.error(res.error);
+      const list = (res.error ? [] : res.data || []).filter(a => a.session && !a.session.is_cancelled && a.player)
+        .sort((a, b) => (b.session.date + b.session.start_time).localeCompare(a.session.date + a.session.start_time));
+      const dl = d => ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][new Date(d + 'T00:00').getDay()] + ' ' + (+d.slice(8)) + '/' + (+d.slice(5, 7));
+      return '<div class="sup-section"><div class="sup-section-head"><h3 class="sup-h">غياب آخر 3 أيام' + (list.length ? ' (' + list.length + ')' : '') + '</h3></div>' + (list.length ? '<div class="sup-absences">' + list.map(a => {
+        const par = a.player.parent || {}, first = a.player.full_name.split(' ')[0], g = a.session.group ? a.session.group.name : '';
+        const text = 'السلام عليكم ' + (par.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم. حبّينا نطمّن على ' + first + '، لاحظنا غيابه عن حصة ' + dl(a.session.date) + (g ? ' (مجموعة ' + g + ')' : '') + '. نتمنى يكون بخير 🌟\nلو فيه عذر تقدر تكتبه من حسابك: https://azm.sorog.net/portal/';
+        return '<article class="sup-absence"><div><b>' + escapeHtml(a.player.full_name) + '</b><span>' + escapeHtml((g ? g + ' · ' : '') + dl(a.session.date)) + '</span>' +
+          (a.excuse ? '<small>عذر ولي الأمر: «' + escapeHtml(a.excuse) + '»</small>' : '') + '</div>' +
+          (a.excuse ? '<span class="st st-info">بعت عذر</span>' : waLinkBtn(mobileOf(par), text, 'اطمّن عليه') || '<span class="st st-off">مفيش جوال</span>') + '</article>';
+      }).join('') + '</div>' : '<p class="support-empty">مفيش غياب في آخر 3 أيام 👌</p>') + '</div>';
     }
 
     /* ---------- التسجيل: الطلب من إضافته لحد تفعيل ولي الأمر ---------- */

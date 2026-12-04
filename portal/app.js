@@ -359,7 +359,8 @@
   function kidSectionsHtml(p, data) {
     var g = p.groups, sp = subParts(p), t = iso(new Date()), month = t.slice(0, 7);
     // الحضور: كل حصص المجموعة المتسجّلة، مع حالة الابن في كل حصة
-    var marks = {}; data.attendance.forEach(function (a) { marks[a.session_id] = a.status; });
+    var marks = {}, excuses = {}; data.attendance.forEach(function (a) { marks[a.session_id] = a.status; if (a.excuse) excuses[a.session_id] = a.excuse; });
+    var recent = iso(new Date(Date.now() - 14 * 864e5));
     var rows = data.sessions.filter(function (s) { return s.is_cancelled || marks[s.id]; }).map(function (s) { return { s: s, status: s.is_cancelled ? 'cancelled' : marks[s.id] }; });
     var inMonth = rows.filter(function (x) { return x.s.date.slice(0, 7) === month && x.status !== 'cancelled'; });
     var present = inMonth.filter(function (x) { return x.status === 'present'; }).length, excused = inMonth.filter(function (x) { return x.status === 'excused'; }).length;
@@ -369,7 +370,10 @@
       : '<p class="muted">لسه ما اتسجّلش حضور الشهر ده.</p>') +
       (rows.length ? '<ul class="att-recent">' + rows.slice(0, 8).map(function (x) {
         var n = x.status === 'cancelled' ? ['الحصة اتلغت', 'st-off'] : ATT_NAMES[x.status];
-        return '<li><span>' + DAYS[new Date(x.s.date + 'T00:00').getDay()] + ' ' + fmt(x.s.date) + ' · ' + t12(x.s.start_time) + '</span><span class="st ' + n[1] + '">' + n[0] + '</span></li>';
+        // الغياب: العذر اللي اتبعت، أو زر «كان عنده عذر؟» لغياب آخر أسبوعين
+        var ex = x.status === 'absent' ? (excuses[x.s.id] ? '<small class="att-ex">عذرك وصل للمدرب: «' + esc(excuses[x.s.id]) + '»</small>'
+          : !viewing && x.s.date >= recent ? '<button type="button" class="pp-link att-ex-btn" data-pp-excuse="' + x.s.id + '|' + p.id + '">كان عنده عذر؟</button>' : '') : '';
+        return '<li><span>' + DAYS[new Date(x.s.date + 'T00:00').getDay()] + ' ' + fmt(x.s.date) + ' · ' + t12(x.s.start_time) + ex + '</span><span class="st ' + n[1] + '">' + n[0] + '</span></li>';
       }).join('') + '</ul>' : '') + '</section>';
     var reps = data.reports, latest = reps[0], prev = reps[1];
     var rep = '<section class="kid-sec"><h3>التقرير الشهري</h3>' + (latest
@@ -393,7 +397,7 @@
       var p = r.data;
       return Promise.all([
         p.group_id ? sb.from('sessions').select('id, date, start_time, is_cancelled').eq('group_id', p.group_id).gte('date', iso(since)).lte('date', iso(new Date())).order('date', { ascending: false }) : Promise.resolve({ data: [] }),
-        sb.from('attendance').select('session_id, status').eq('player_id', id),
+        sb.from('attendance').select('session_id, status, excuse').eq('player_id', id),
         sb.from('monthly_reports').select('id, month, ball, pass, shot, fitness, discipline, strength, to_improve, next_goal, published_at').eq('player_id', id).eq('status', 'published').order('month', { ascending: false }),
         sb.from('announcements').select('id, title, body, group_id, created_at').order('created_at', { ascending: false }).limit(20)
       ]).then(function (q) {

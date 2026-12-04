@@ -58,14 +58,16 @@
       if (players.error) throw players.error;
       const kids = players.data, ids = kids.map(p => p.id), subIds = kids.flatMap(p => (p.subscriptions || []).map(s => s.id));
       const gids = [...new Set(kids.map(p => p.group_id).filter(Boolean))];
-      const [amounts, uniforms, reports, sessions, news] = await Promise.all([
+      const [amounts, uniforms, reports, sessions, news, absences] = await Promise.all([
         !subIds.length ? { data: [] } : viewing
           ? sb.from('payments').select('subscription_id, amount, payment_method').in('subscription_id', subIds)
           : sb.rpc('my_subscription_amounts'),
         sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, reject_reason, created_at, confirmed_at, delivered_at').eq('parent_id', profile.id).order('created_at', { ascending: false }),
         ids.length ? sb.from('monthly_reports').select('id, player_id, month').in('player_id', ids).eq('status', 'published') : { data: [] },
         gids.length ? sb.from('sessions').select('id, group_id, date, start_time, is_cancelled').in('group_id', gids).gte('date', today()).lte('date', addDays(today(), 28)) : { data: [] },
-        sb.from('announcements').select('id, title, body, group_id, created_at').order('created_at', { ascending: false }).limit(10)
+        sb.from('announcements').select('id, title, body, group_id, created_at').order('created_at', { ascending: false }).limit(10),
+        // الغياب في آخر 45 يوم: تنبيه لولي الأمر لحد ما يشوفه أو يبعت عذر
+        ids.length ? sb.from('attendance').select('session_id, player_id, status, excuse, parent_seen_at, recorded_at, session:sessions(date, start_time, is_cancelled)').in('player_id', ids).eq('status', 'absent').gte('recorded_at', addDays(today(), -45)) : { data: [] }
       ]);
       const amount = new Map();
       for (const a of amounts.error ? [] : amounts.data || []) {
@@ -89,7 +91,10 @@
         p.uniform = live || p.uniforms.find(u => u.status === 'rejected') || null;
         p.uState = p.uniform ? p.uniform.status : 'none';
       }
-      st.d = { kids, reports: reports.error ? [] : reports.data, sessions: sessions.error ? [] : sessions.data,
+      if (absences.error) console.error(absences.error);
+      const abs = (absences.error ? [] : absences.data).filter(a => a.session && !a.session.is_cancelled)
+        .sort((a, b) => (b.session.date + b.session.start_time).localeCompare(a.session.date + a.session.start_time));
+      st.d = { kids, absences: abs, reports: reports.error ? [] : reports.data, sessions: sessions.error ? [] : sessions.data,
         news: (news.error ? [] : news.data).filter(n => !n.group_id || gids.includes(n.group_id)) };
     }
 
@@ -139,8 +144,9 @@
     root.replaceChildren(shell);
     function navHtml() {
       const need = st.d ? st.d.kids.filter(p => p.status === 'active' && (p.uState === 'none' || p.uState === 'rejected')).length : 0;
+      const nAbs = st.d ? unseenAbsences().length : 0;
       return SECTIONS.map(([key, label, short, path]) => '<a href="#" data-pp-section="' + key + '"' + (st.section === key ? ' class="on" aria-current="page"' : '') + '>' + icon(path) +
-        '<span><span class="pp-long">' + label + '</span><span class="pp-short">' + short + '</span>' + (key === 'uniform' && need ? ' <em class="count">' + need + '</em>' : '') + '</span></a>').join('');
+        '<span><span class="pp-long">' + label + '</span><span class="pp-short">' + short + '</span>' + (key === 'uniform' && need ? ' <em class="count">' + need + '</em>' : '') + (key === 'progress' && nAbs ? ' <em class="count bad">' + nAbs + '</em>' : '') + '</span></a>').join('');
     }
     function frame(body) {
       shell.innerHTML = '<aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة ولي الأمر</span></div></div><nav aria-label="أقسام لوحة ولي الأمر">' + navHtml() + '</nav>' +
@@ -205,10 +211,49 @@
       const latest = st.d.news[0];
       return '<section class="pp-hero"><div><p class="muted">' + greet + '</p><h2>' + esc(first || 'أهلًا') + ' 👋</h2><p class="muted">' + longDate(today()) + ' ' + new Date().getFullYear() + '</p></div>' +
         (next ? '<div class="pp-next"><span>الحصة الجاية</span><b>' + esc(whenText(next.date)) + '</b><em>' + U.t12(next.slot.start_time) + ' · ' + esc(firstName(next.kid)) + '</em><a href="' + U.MAP_URL + '" target="_blank" rel="noopener">' + esc(U.VENUE) + ' · الخرائط ←</a></div>' : '') + '</section>' +
-        (al.length ? '<section class="pp-sec"><h3 class="pp-h">محتاج انتباهك</h3><div class="pp-alerts">' + alertCards(al) + '</div></section>' : '') +
+        (al.length || unseenAbsences().length ? '<section class="pp-sec"><h3 class="pp-h">محتاج انتباهك</h3><div class="pp-alerts">' + absenceCards() + alertCards(al) + '</div></section>' : '') +
         '<section class="pp-sec"><h3 class="pp-h">أبنائي</h3><div class="pp-kids">' + cards + '</div></section>' +
         (latest ? '<section class="pp-sec"><h3 class="pp-h">آخر إعلان</h3><article class="pp-news"><b>' + esc(latest.title) + '</b><p>' + esc(latest.body) + '</p><span class="muted">' + U.fmt(latest.created_at.slice(0, 10)) + '</span></article></section>' : '');
     }
+    /* ---------- الغياب: تنبيه لولي الأمر، والحضور بيتسجّل في السجل بس ---------- */
+    const kidOf = id => st.d.kids.find(p => p.id === id);
+    function unseenAbsences() { return (st.d.absences || []).filter(a => !a.parent_seen_at && !a.excuse && kidOf(a.player_id)); }
+    function absenceCards() {
+      return unseenAbsences().map(a => {
+        const p = kidOf(a.player_id);
+        return '<article class="pp-alert pp-bad pp-absence"><div><b>' + esc(firstName(p)) + ' غاب عن حصة ' + esc(whenAgo(a.session.date)) + '</b><p>' + esc(longDate(a.session.date)) + ' · ' + U.t12(a.session.start_time) + (p.groups ? ' · مجموعة ' + esc(p.groups.name) : '') + '</p></div>' +
+          (viewing ? '' : '<div class="pp-absence-act"><button type="button" class="btn btn-gold btn-sm" data-pp-excuse="' + a.session_id + '|' + a.player_id + '">كان عنده عذر؟</button><button type="button" class="btn btn-ghost btn-sm" data-pp-seen="' + a.player_id + '">تمام، شفته</button></div>') + '</article>';
+      }).join('');
+    }
+    function whenAgo(date) { const n = dayDiff(date, today()); return n === 0 ? 'النهارده' : n === 1 ? 'امبارح' : DAYS[toDate(date).getDay()]; }
+    function excuseModal(sid, pid) {
+      const p = kidOf(pid), a = (st.d.absences || []).find(x => x.session_id === sid && x.player_id === pid);
+      if (!p || !a || viewing) return;
+      const m = U.modal('<h3>عذر غياب ' + esc(firstName(p)) + '</h3><p class="muted">حصة ' + esc(longDate(a.session.date)) + ' · ' + U.t12(a.session.start_time) + '. العذر بيوصل للمدرب، ولو قبله الغياب يتسجّل «بعذر».</p>' +
+        '<div class="pp-reasons">' + ['كان تعبان', 'سفر', 'ظرف عائلي', 'امتحانات'].map(x => '<button type="button" data-reason="' + x + '">' + x + '</button>').join('') + '</div>' +
+        '<div class="field"><label for="pp-excuse">العذر</label><textarea id="pp-excuse" maxlength="300" rows="3" placeholder="اكتب العذر باختصار">' + esc(a.excuse || '') + '</textarea></div><p class="form-error" role="alert"></p>' +
+        '<div class="actions"><button class="btn btn-gold btn-block" type="button" data-send>إرسال العذر للمدرب</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      const box = m.querySelector('#pp-excuse');
+      m.querySelector('.pp-reasons').addEventListener('click', e => { const b = e.target.closest('[data-reason]'); if (!b) return; box.value = b.dataset.reason; box.focus(); });
+      m.querySelector('[data-send]').addEventListener('click', async function () {
+        const text = box.value.trim(), err = m.querySelector('.form-error'); err.textContent = '';
+        if (text.length < 3) { err.textContent = 'اكتب العذر (3 أحرف على الأقل).'; box.focus(); return; }
+        U.busy(this, true, 'جاري الإرسال…');
+        const r = await sb.rpc('parent_absence_excuse', { p_session: sid, p_player: pid, p_text: text });
+        U.busy(this, false);
+        if (r.error) { console.error(r.error); err.textContent = /not absent/.test(r.error.message) ? 'المدرب عدّل الحضور، الغياب ده مبقاش موجود.' : U.friendly(r.error); return; }
+        a.excuse = text; a.parent_seen_at = new Date().toISOString();
+        U.closeModal(); U.toast('العذر وصل للمدرب ✓'); render();
+      });
+    }
+    async function markSeen(pid) {
+      if (viewing || !(st.d.absences || []).some(a => a.player_id === pid && !a.parent_seen_at)) return;
+      const r = await sb.rpc('parent_absence_seen', { p_player: pid });
+      if (r.error) { console.error(r.error); return; }
+      const t = new Date().toISOString();
+      st.d.absences.forEach(a => { if (a.player_id === pid && !a.parent_seen_at) a.parent_seen_at = t; });
+    }
+
     function newReport(p) {
       const mine = st.d.reports.filter(r => r.player_id === p.id).sort((a, b) => b.month.localeCompare(a.month))[0];
       if (!mine) return false;
@@ -424,6 +469,7 @@
     async function loadKid() {
       const box = shell.querySelector('.pp-kid-detail'); if (!box) return;
       const id = st.kid;
+      markSeen(id).then(() => { const nav = shell.querySelector('[data-pp-section="progress"] .count.bad'); if (nav && !unseenAbsences().length) nav.remove(); else if (nav) nav.textContent = unseenAbsences().length; });
       try {
         const html = await U.kidSections(id, !viewing);
         if (st.kid === id && box.isConnected) { box.innerHTML = html; shell.querySelectorAll('[data-pp-kidtab]').forEach(b => { if (b.dataset.ppKidtab === id) b.textContent = b.textContent.replace(' •', ''); }); }
@@ -463,7 +509,7 @@
 
     /* ---------- الأحداث ---------- */
     shell.addEventListener('click', e => {
-      const t = e.target.closest('[data-pp-section], [data-pp-go], [data-pp-refresh], [data-pp-uni], [data-pp-kidtab]');
+      const t = e.target.closest('[data-pp-section], [data-pp-go], [data-pp-refresh], [data-pp-uni], [data-pp-kidtab], [data-pp-excuse], [data-pp-seen]');
       if (!t) return;
       if (t.dataset.ppSection) { e.preventDefault(); go(t.dataset.ppSection); return; }
       if (t.dataset.ppGo) {
@@ -471,6 +517,8 @@
         go(t.dataset.ppGo, t.dataset.ppKid); return;
       }
       if (t.hasAttribute('data-pp-refresh')) { st.d = null; render(); return; }
+      if (t.dataset.ppExcuse) { const [sid, pid] = t.dataset.ppExcuse.split('|'); excuseModal(sid, pid); return; }
+      if (t.dataset.ppSeen) { U.busy(t, true, '…'); markSeen(t.dataset.ppSeen).then(render); return; }
       if (t.dataset.ppKidtab) {
         st.kid = t.dataset.ppKidtab; U.navPush({ kind: 'parent', section: 'progress', kid: st.kid });
         shell.querySelectorAll('[data-pp-kidtab]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
