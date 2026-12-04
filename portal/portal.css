@@ -152,6 +152,7 @@ a { color: inherit; }
 .st-warn { color: var(--yellow); background: rgba(242, 201, 76, .12); }
 .st-bad { color: var(--red); background: rgba(224, 100, 79, .14); }
 .st-info { color: var(--blue); background: rgba(76, 195, 255, .12); }
+.st-gold { color: var(--gold); background: rgba(214, 170, 61, .14); }
 .st-off { color: var(--text-soft); background: rgba(255, 255, 255, .06); }
 
 /* ولي الأمر */

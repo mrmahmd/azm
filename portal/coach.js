@@ -77,15 +77,16 @@
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news, uniforms] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms, coaches] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
-        sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id)').order('created_at', { ascending: false }),
+        sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
         sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status, excuse, excuse_at)').gte('date', since).order('date', { ascending: false }),
         sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
         sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
         sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
-          .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false })
+          .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false }),
+        sb.from('profiles').select('id, full_name').eq('role', 'coach').eq('status', 'active').order('full_name')
       ]);
       if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
@@ -109,10 +110,15 @@
         .sort((a, b) => b.date.localeCompare(a.date) || b.start_time.localeCompare(a.start_time));
       const myPlayers = players.data.filter(p => p.status === 'active' && mineIds.has(p.group_id));
       const myNews = news.data.filter(n => isSupport || !n.group_id || mineIds.has(n.group_id));
-      return { groups: mine, allGroups: groups.data, orders: orders.data, players: players.data, playerMap, items,
+      // الطلب بتاع المدرب اللي اتسجّل باسمه، والقديم (من غير مدرب) يظهر للكل، واللي سجّله لمدرب تاني يفضل ظاهر له للمتابعة
+      const allOrders = orders.data;
+      const ordersMine = allOrders.filter(o => isSupport || canStart(o) || o.created_by === profile.id);
+      return { groups: mine, allGroups: groups.data, orders: ordersMine, allOrders, coaches: coaches.error ? [] : coaches.data, players: players.data, playerMap, items,
         sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data };
     }
 
+    function canStart(o) { return isSupport || !o.coach_id || o.coach_id === profile.id; }
+    function coachName(id) { const c = (st.data?.coaches || []).find(x => x.id === id); return c ? c.full_name : 'مدرب تاني'; }
     function orderState(o) {
       const its = o.order_items || [];
       if (o.status === 'available') return ['بانتظار تسجيل ولي الأمر', 'off'];
@@ -138,6 +144,7 @@
       const list = [];
       const add = (level, title, detail, actions) => list.push({ level, title, detail, actions: actions.filter(Boolean) });
       for (const o of d.orders) {
+        if (!canStart(o)) continue;
         const waiting = (o.order_items || []).filter(i => i.player_id && !i.subscription_id);
         if (!waiting.length) continue;
         const kids = waiting.map(i => d.playerMap.get(i.player_id)).filter(Boolean);
@@ -264,7 +271,8 @@
       const [label, kind] = orderState(o), its = o.order_items || [];
       const total = its.reduce((s, i) => s + (Number(i.amount) || 0), 0);
       const link = o.status === 'available' && wa(o.phone, welcomeText(o.order_no, its.length));
-      return '<article class="c-card"><div class="c-head"><b class="c-order num">' + esc(o.order_no) + '</b>' + badge(METHOD[o.method] || '', 'info') + badge(label, kind) + '</div>' +
+      return '<article class="c-card"><div class="c-head"><b class="c-order num">' + esc(o.order_no) + '</b>' + badge(METHOD[o.method] || '', 'info') + badge(label, kind) +
+        (o.coach_id && (isSupport || o.coach_id !== profile.id) ? badge('مع ' + coachName(o.coach_id), 'gold') : '') + '</div>' +
         '<p class="muted">جوال ولي الأمر <span class="num">' + esc(o.phone || '—') + '</span> · ' + its.length + (its.length === 1 ? ' ابن' : ' أبناء') + (total ? ' · الإجمالي ' + money(total) : '') + ' · ' + U.fmt(o.created_at.slice(0, 10)) + '</p>' +
         '<ul class="c-items">' + its.map(i => '<li><b>' + esc(kidLabel(i, d)) + '</b><span>' + esc(itemLine(i)) + '</span>' + (i.subscription_id ? badge('بدأ', 'ok') : '<button type="button" class="btn btn-ghost btn-sm" data-coach-edit="' + i.id + '">تعديل</button>') + '</li>').join('') + '</ul>' +
         '<div class="prow-actions">' + (link ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + esc(link) + '">رسالة التسجيل</a>' : '') +
@@ -293,7 +301,7 @@
         }).join('') + '</div>' : '<p class="empty">مفيش مشتركين بالتصفية دي.</p>');
     }
     function viewPayments(d) {
-      const rows = d.items.filter(i => i.payment_id && i.amount != null).sort((a, b) => b.order.created_at.localeCompare(a.order.created_at));
+      const rows = d.items.filter(i => i.payment_id && i.amount != null && (isSupport || i.order.created_by === profile.id)).sort((a, b) => b.order.created_at.localeCompare(a.order.created_at));
       const total = rows.reduce((s, i) => s + Number(i.amount), 0);
       const month = today().slice(0, 7);
       const monthTotal = rows.filter(i => i.order.created_at.slice(0, 7) === month).reduce((s, i) => s + Number(i.amount), 0);
@@ -722,7 +730,13 @@
 
     function addModal() {
       let method = 'salla';
-      const m = U.modal('<h3>إضافة مشترك جديد</h3><p class="muted">ولي الأمر هيكتب أسماء الأبناء بنفسه وقت التسجيل.</p>' +
+      const coaches = st.data.coaches || [];
+      const pickCoach = isSupport || coaches.length > 1;
+      const coachField = pickCoach ? '<div class="field" style="margin-top:12px"><label for="c-coach">مع أنهي مدرب؟</label><select id="c-coach">' +
+        (isSupport ? '<option value="">اختار المدرب</option>' : '') +
+        coaches.map(c => '<option value="' + c.id + '"' + (c.id === profile.id ? ' selected' : '') + '>' + esc(c.full_name) + (c.id === profile.id ? ' (انت)' : '') + '</option>').join('') +
+        '</select><p class="hint">الطلب هيظهر عند المدرب ده، وهو اللي هيختار المجموعة ويبدأ الاشتراك.</p></div>' : '';
+      const m = U.modal('<h3>إضافة مشترك جديد</h3><p class="muted">ولي الأمر هيكتب أسماء الأبناء بنفسه وقت التسجيل.</p>' + coachField +
         '<div class="c-methods" role="radiogroup" aria-label="طريقة الدفع"><button type="button" class="on" data-method-pick="salla">سرج (سلة)</button><button type="button" data-method-pick="cash">كاش</button><button type="button" data-method-pick="card">بطاقة</button></div>' +
         '<div class="form-grid" style="margin-top:12px"><div class="field" id="c-order-field"><label for="c-order">رقم طلب سلة</label><span class="paste-row"><input id="c-order" type="text" dir="ltr" autocomplete="off" placeholder="مثال: 302561636"><button type="button" class="btn btn-ghost btn-sm" data-paste-target="c-order">لصق</button></span></div>' +
         '<p class="hint" id="c-auto" hidden>المنصة هتطلع رقم الطلب تلقائيًا بعد الحفظ.</p>' +
@@ -763,18 +777,22 @@
         const order = orderInput.value.trim(), phone = U.normPhone(m.querySelector('#c-phone').value);
         if (method === 'salla' && !/^\d{3,20}$/.test(order)) { orderInput.focus(); err.textContent = 'اكتب رقم طلب سلة (أرقام فقط).'; return; }
         if (!U.validPhone(phone)) { m.querySelector('#c-phone').focus(); err.textContent = 'جوال ولي الأمر يبدأ بـ 05 ويتكون من 10 أرقام.'; return; }
+        const coachSel = m.querySelector('#c-coach'), coach = coachSel ? coachSel.value : profile.id;
+        if (pickCoach && !coach) { coachSel.focus(); err.textContent = 'اختار المدرب اللي المشترك هيبقى معاه.'; return; }
         const items = [...rows.querySelectorAll('.c-item')].map(readItem);
         const bad = items.findIndex(i => !i.start || !Number.isFinite(i.amount) || i.amount < 0);
         if (bad >= 0) { err.textContent = 'اكتب قيمة الاشتراك وتاريخ البداية للابن ' + (bad + 1) + '.'; return; }
         U.busy(this, true, 'جاري الحفظ…');
-        const res = await sb.rpc('coach_create_order', { p_method: method, p_order_no: method === 'salla' ? order : null, p_phone: phone, p_items: items });
+        const res = await sb.rpc('coach_create_order', { p_method: method, p_order_no: method === 'salla' ? order : null, p_phone: phone, p_items: items, p_coach: coach || null });
         U.busy(this, false);
-        if (res.error) { err.textContent = /exists|duplicate/.test(res.error.message) ? 'رقم الطلب ده متسجّل قبل كده.' : U.friendly(res.error); return; }
+        if (res.error) { err.textContent = /exists|duplicate/.test(res.error.message) ? 'رقم الطلب ده متسجّل قبل كده.' : /invalid coach/.test(res.error.message) ? 'المدرب ده مش متاح، اختار مدرب تاني.' : U.friendly(res.error); return; }
         U.closeModal();
         await reload(true);
+        const other = coach && coach !== profile.id ? coachName(coach) : '';
         const sum = items.reduce((s, i) => s + i.amount, 0);
         const done = U.modal('<h3>اتسجّل الطلب</h3><div class="c-number"><span>رقم الطلب</span><b class="num">' + esc(res.data.order_no) + '</b></div>' +
           '<p class="muted">' + items.length + (items.length === 1 ? ' ابن' : ' أبناء') + ' · ' + items.map(i => MONTHS_LABEL[i.months]).join(' و') + ' · إجمالي ' + money(sum) + '</p>' +
+          (other ? '<p class="muted">المشترك مع <b>' + esc(other) + '</b>. أول ما ولي الأمر يسجّل ويتفعّل، الطلب هيظهر عنده يختار المجموعة.</p>' : '') +
           (isSupport ? '<p class="muted">ابعت لولي الأمر رسالة التسجيل:</p><div class="wa-preview">' + esc(welcomeText(res.data.order_no, items.length)) + '</div>' +
             '<div class="actions"><a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="' + esc(U.waLink(res.data.phone, welcomeText(res.data.order_no, items.length))) + '">أرسل عبر واتساب</a><button class="btn btn-ghost btn-block" type="button" data-close>تم</button></div>'
             : '<p class="muted">الطلب ظهر عند الدعم الفني، وهو اللي هيبعت لولي الأمر رسالة التسجيل.</p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-close>تمام</button></div>'));
@@ -823,7 +841,7 @@
         const chosen = [...m.querySelectorAll('select[data-item]')].map(s => ({ item: s.dataset.item, group: s.value }));
         for (const c of chosen) {
           const res = await sb.rpc('coach_start_item', { p_item: c.item, p_group: c.group });
-          if (res.error) { U.busy(this, false); err.textContent = /not your group/.test(res.error.message) ? 'المجموعة دي مش مربوطة بحسابك.' : U.friendly(res.error); return; }
+          if (res.error) { U.busy(this, false); err.textContent = /not your order/.test(res.error.message) ? 'الطلب ده مسجّل مع مدرب تاني.' : /not your group/.test(res.error.message) ? 'المجموعة دي مش مربوطة بحسابك.' : U.friendly(res.error); return; }
         }
         U.closeModal(); await reload(true);
         const lines = chosen.map(c => { const i = ready.find(x => x.id === c.item), p = d.playerMap.get(i.player_id), g = d.groups.find(x => x.id === c.group) || {}; const sl = U.slotsText(g.group_slots);
