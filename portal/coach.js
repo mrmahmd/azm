@@ -89,7 +89,7 @@
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id, group_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
@@ -100,13 +100,16 @@
           .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false }),
         sb.from('profiles').select('id, full_name').eq('role', 'coach').eq('status', 'active').order('full_name'),
         sb.from('settings').select('value').eq('key', 'academy_start').maybeSingle(),
-        sb.from('settings').select('value').eq('key', 'registrar_coaches').maybeSingle()
+        sb.from('settings').select('value').eq('key', 'registrar_coaches').maybeSingle(),
+        sb.rpc('coach_order_kids')
       ]);
       if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
       const t = today();
       const mine = groups.data.filter(g => isSupport || g.coach_id === profile.id);
       const playerMap = new Map(players.data.map(p => [p.id, p]));
+      // أسماء أبناء الطلبات اللي سجّلتها، حتى لو راحوا مجموعة مدرب تاني
+      const kidNames = new Map(((orderKids && !orderKids.error && orderKids.data) || []).map(k => [k.player_id, k]));
       for (const p of players.data) {
         const subs = (p.subscriptions || []).slice().sort((a, b) => a.end_date.localeCompare(b.end_date));
         const current = subs.filter(s => s.start_date <= t && s.end_date >= t).pop();
@@ -130,7 +133,7 @@
       return { groups: mine, allGroups: groups.data, orders: ordersMine, allOrders, coaches: coaches.error ? [] : coaches.data,
         academyStart: startSet.data && typeof startSet.data.value === 'string' ? startSet.data.value : '',
         // تسجيل المشتركين الجدد: الدعم الفني، والمدربين اللي في إعداد registrar_coaches (شادي). لو الإعداد مش موجود، كل المدربين
-        canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, items,
+        canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, kidNames, items,
         sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data };
     }
 
@@ -154,7 +157,7 @@
       if (its.some(i => !i.subscription_id)) return ['مفعّل، ناقص المجموعة', 'warn'];
       return ['شغّال', 'ok'];
     }
-    function kidLabel(i, d) { const p = i.player_id && d.playerMap.get(i.player_id); return p ? p.full_name : 'الابن ' + i.position; }
+    function kidLabel(i, d) { const p = i.player_id && (d.playerMap.get(i.player_id) || d.kidNames.get(i.player_id)); return p ? p.full_name : 'الابن ' + i.position; }
     function itemLine(i) {
       if (i.months == null) return 'ناقص المدة والمبلغ';
       return MONTHS_LABEL[i.months] + ' · ' + U.fmt(i.start_date) + ' ← ' + U.fmt(i.end_date) + (i.amount != null ? ' · ' + money(i.amount) : '') + (i.is_offer ? ' · عرض التأسيس' : '');
@@ -178,7 +181,7 @@
         const parent = kids[0].parent || {};
         const names = kids.map(k => k.full_name).join(' و');
         if (!(parent.status === 'active' && o.request?.status === 'approved')) {
-          if (o.request?.status === 'pending') add('low', names + ': سجّل ومستني تفعيل الدعم الفني', 'طلب ' + o.order_no + '. أول ما الدعم يفعّل الحساب هيظهر لك هنا علشان تختار المجموعة.', []);
+          if (o.request?.status === 'pending') add('low', names + ': سجّل ومستني تفعيل الدعم الفني', 'طلب ' + o.order_no + '. أول ما الدعم يفعّل الحساب هيظهر لك هنا علشان تختار المجموعة والمدرب حسب العمر.', []);
           continue;
         }
         const incomplete = waiting.filter(i => i.months == null || i.payment_id == null);
@@ -186,15 +189,9 @@
           add('high', names + ': ناقص المدة والمبلغ والمجموعة', 'الطلب ' + o.order_no + ' اتسجّل قبل نظام المدرب. اكتب المدة والمبلغ لكل ابن، وبعدها اختار المجموعة.',
             [{ label: 'إكمال الاشتراك', run: () => itemModal(o, incomplete[0]), primary: true }]);
         } else {
-          add('high', names + ': ناقص تختار المجموعة', (parent.full_name || 'ولي الأمر') + ' فعّل حسابه. اختار المجموعة وهيبدأ الاشتراك بالتواريخ المسجّلة.',
-            [{ label: 'اختيار المجموعة', run: () => groupModal(o), primary: true }]);
+          add('high', names + ': ناقص تختار المجموعة والمدرب', 'الدعم الفني فعّل حساب ' + (parent.full_name || 'ولي الأمر') + '. اختار المجموعة حسب العمر، والولد هيروح لمدربها والاشتراك يبدأ بالتواريخ المسجّلة.',
+            [{ label: 'اختيار المجموعة والمدرب', run: () => groupModal(o), primary: true }]);
         }
-      }
-      for (const o of d.orders) {
-        if (!canStart(o) || o.status !== 'available') continue;
-        const noGroup = (o.order_items || []).filter(i => !i.group_id && !i.subscription_id);
-        if (noGroup.length) add('mid', 'طلب ' + o.order_no + ': حدّد مجموعة ' + (noGroup.length === 1 ? 'الابن' : 'الأبناء'), 'الطلب اتسجّل قبل اختيار المجموعات. حدّد المجموعة دلوقتي علشان الاشتراك يبدأ لوحده أول ما الدعم الفني يفعّل الحساب.',
-          [{ label: 'تحديد المجموعة', run: () => itemModal(o, noGroup[0]), primary: true }]);
       }
       for (const o of d.orders) {
         if (o.status !== 'available' || Date.now() - new Date(o.created_at).getTime() < 2 * 864e5) continue;
@@ -733,7 +730,6 @@
       const first = st.data?.academyStart && st.data.academyStart > today() ? st.data.academyStart : today();
       const start = (item && item.start_date) || first, months = (item && item.months) || 1;
       return '<div class="c-item" data-row="' + i + '"><div class="c-item-head"><b>الابن ' + (i + 1) + '</b>' + (prefix === 'add' ? '<button type="button" class="btn btn-ghost btn-sm" data-row-remove="' + i + '"' + (i === 0 ? ' hidden' : '') + '>حذف</button>' : '') + '</div>' +
-        (prefix === 'renew' || prefix === 'edit-nogroup' ? '' : '<div class="field"><label>المجموعة والمدرب</label><select name="group">' + groupOptions(item && item.group_id) + '</select></div>') +
         '<div class="form-grid two"><div class="field"><label>مدة الاشتراك</label><select name="months">' + [1, 2, 6, 12].map(m => '<option value="' + m + '"' + (m === months ? ' selected' : '') + '>' + MONTHS_LABEL[m] + '</option>').join('') + '</select></div>' +
         '<div class="field"><label>قيمة الاشتراك (ريال)</label><input name="amount" type="number" min="0" max="100000" step="1" inputmode="numeric" value="' + (item && item.amount != null ? Number(item.amount) : '') + '" placeholder="مثال: 299"></div>' +
         '<div class="field"><label>البداية</label><input name="start" type="date" value="' + start + '"></div>' +
@@ -770,7 +766,7 @@
 
     function addModal() {
       let method = 'salla';
-      const m = U.modal('<h3>إضافة مشترك جديد</h3><p class="muted">اختار مجموعة كل ابن، والمنصة تربطه بمدربها. بعد ما ولي الأمر يسجّل والدعم يفعّل حسابه، الاشتراك يبدأ لوحده في المجموعة دي.</p>' +
+      const m = U.modal('<h3>إضافة مشترك جديد</h3><p class="muted">اكتب المدة والمبلغ لكل ابن. الدعم الفني هيبعت لولي الأمر رسالة التسجيل، وولي الأمر يكتب اسم وتاريخ ميلاد كل ابن. بعد التفعيل هيظهر لك تختار المجموعة والمدرب حسب العمر.</p>' +
         '<div class="c-methods" role="radiogroup" aria-label="طريقة الدفع"><button type="button" class="on" data-method-pick="salla">سرج (سلة)</button><button type="button" data-method-pick="cash">كاش</button><button type="button" data-method-pick="card">بطاقة</button></div>' +
         '<div class="form-grid" style="margin-top:12px"><div class="field" id="c-order-field"><label for="c-order">رقم طلب سلة</label><span class="paste-row"><input id="c-order" type="text" dir="ltr" autocomplete="off" placeholder="مثال: 302561636"><button type="button" class="btn btn-ghost btn-sm" data-paste-target="c-order">لصق</button></span></div>' +
         '<p class="hint" id="c-auto" hidden>المنصة هتطلع رقم الطلب تلقائيًا بعد الحفظ.</p>' +
@@ -812,8 +808,6 @@
         if (method === 'salla' && !/^\d{3,20}$/.test(order)) { orderInput.focus(); err.textContent = 'اكتب رقم طلب سلة (أرقام فقط).'; return; }
         if (!U.validPhone(phone)) { m.querySelector('#c-phone').focus(); err.textContent = 'جوال ولي الأمر يبدأ بـ 05 ويتكون من 10 أرقام.'; return; }
         const items = [...rows.querySelectorAll('.c-item')].map(readItem);
-        const noGroup = items.findIndex(i => !i.group);
-        if (noGroup >= 0) { rows.querySelectorAll('[name=group]')[noGroup].focus(); err.textContent = 'اختار مجموعة الابن ' + (noGroup + 1) + '.'; return; }
         const bad = items.findIndex(i => !i.start || !Number.isFinite(i.amount) || i.amount < 0);
         if (bad >= 0) { err.textContent = 'اكتب قيمة الاشتراك وتاريخ البداية للابن ' + (bad + 1) + '.'; return; }
         U.busy(this, true, 'جاري الحفظ…');
@@ -836,7 +830,7 @@
 
     function itemModal(o, item) {
       const m = U.modal('<h3>اشتراك ' + esc(kidLabel(item, st.data)) + '</h3><p class="muted">طلب <span class="num">' + esc(o.order_no) + '</span> · ' + esc(METHOD[o.method] || '') + '</p>' +
-        itemFields(canStart(o) ? 'edit' : 'edit-nogroup', item.position - 1, item) + '<p class="form-error" id="c-error" role="alert"></p>' +
+        itemFields('edit', item.position - 1, item) + '<p class="form-error" id="c-error" role="alert"></p>' +
         '<div class="actions"><button class="btn btn-gold btn-block" type="button" id="c-save">حفظ</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
       const box = m.querySelector('.c-item'); wireItem(box, item.group_id);
       m.querySelector('#c-save').addEventListener('click', async function () {
@@ -857,14 +851,15 @@
     function groupModal(o) {
       const d = st.data;
       const ready = (o.order_items || []).filter(i => i.player_id && !i.subscription_id && i.months != null);
-      if (!d.groups.length) { U.toast('مفيش مجموعات مربوطة بحسابك. كلّم الدعم الفني.'); return; }
+      const gs = d.allGroups.slice().sort((a, b) => (parseInt(a.name.match(/\d+/)) || 0) - (parseInt(b.name.match(/\d+/)) || 0));
+      if (!gs.length) { U.toast('مفيش مجموعات. كلّم الدعم الفني.'); return; }
       const parent = (d.playerMap.get(ready[0]?.player_id) || {}).parent || {};
-      const m = U.modal('<h3>اختيار المجموعة</h3><p class="muted">طلب <span class="num">' + esc(o.order_no) + '</span> · ' + esc(parent.full_name || '') + '. الاشتراك هيبدأ بالتواريخ المسجّلة.</p>' +
+      const m = U.modal('<h3>اختيار المجموعة والمدرب</h3><p class="muted">طلب <span class="num">' + esc(o.order_no) + '</span> · ' + esc(parent.full_name || '') + '. المجموعة المقترحة حسب العمر، والولد هيروح لمدربها. الاشتراك هيبدأ بالتواريخ المسجّلة.</p>' +
         ready.map((i, n) => {
           const p = d.playerMap.get(i.player_id);
           return '<div class="c-item"><div class="c-item-head"><b>' + esc(p.full_name) + '</b><span class="muted">' + esc(ageText(p.birth_date)) + '</span></div>' +
             '<p class="muted">الابن ' + i.position + ' · ' + esc(itemLine(i)) + '</p>' +
-            '<div class="field"><label>المجموعة</label><select data-item="' + i.id + '">' + d.groups.map(g => '<option value="' + g.id + '"' + (g.id === (d.groups.some(x => x.id === i.group_id) ? i.group_id : suggestGroup(p.birth_date, d.groups)) ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') + '</select></div>' +
+            '<div class="field"><label>المجموعة والمدرب</label><select data-item="' + i.id + '">' + gs.map(g => '<option value="' + g.id + '"' + (g.id === (gs.some(x => x.id === i.group_id) ? i.group_id : suggestGroup(p.birth_date, gs)) ? ' selected' : '') + '>' + esc(groupLabel(g.id, true)) + '</option>').join('') + '</select></div>' +
             (n < ready.length - 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-swap="' + i.id + ':' + ready[n + 1].id + '">⇅ تبديل الاشتراك مع اللي تحته</button>' : '') + '</div>';
         }).join('') + '<p class="hint">لو ولي الأمر كتب الأبناء بترتيب مختلف، بدّل الاشتراكات قبل الحفظ.</p><p class="form-error" id="c-error" role="alert"></p>' +
         '<div class="actions"><button class="btn btn-gold btn-block" type="button" id="c-save">بدء الاشتراك</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
@@ -882,8 +877,8 @@
           if (res.error) { U.busy(this, false); err.textContent = /not your order/.test(res.error.message) ? 'الطلب ده مسجّل مع مدرب تاني.' : /not your group/.test(res.error.message) ? 'المجموعة دي مش مربوطة بحسابك.' : U.friendly(res.error); return; }
         }
         U.closeModal(); await reload(true);
-        const lines = chosen.map(c => { const i = ready.find(x => x.id === c.item), p = d.playerMap.get(i.player_id), g = d.groups.find(x => x.id === c.group) || {}; const sl = U.slotsText(g.group_slots);
-          return p.full_name + ': مجموعة ' + (g.name || '') + '، من ' + U.fmt(i.start_date) + ' إلى ' + U.fmt(i.end_date) + (sl ? '. المواعيد: ' + sl : ''); });
+        const lines = chosen.map(c => { const i = ready.find(x => x.id === c.item), p = d.playerMap.get(i.player_id), g = d.allGroups.find(x => x.id === c.group) || {}; const sl = U.slotsText(g.group_slots);
+          return p.full_name + ': ' + groupLabel(c.group) + '، من ' + U.fmt(i.start_date) + ' إلى ' + U.fmt(i.end_date) + (sl ? '. المواعيد: ' + sl : ''); });
         waModal('بدأ الاشتراك', 'ابعت لولي الأمر تفاصيل المجموعة والمواعيد.', parent.phone || parent.username,
           'أهلًا ' + (parent.full_name || '') + '،\nتم تسجيل ' + (chosen.length > 1 ? 'أبنائك' : 'ابنك') + ' في أكاديمية عزم:\n' + lines.join('\n') + '\nالمكان: ' + U.VENUE + ' ' + U.MAP_URL + '\nتفاصيل الاشتراك في حسابك: ' + U.PORTAL_URL);
       });

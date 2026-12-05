@@ -798,7 +798,7 @@
       coach.requests = r[0].data; coach.history = r[1].data;
       var cards = coach.requests.map(requestCard).join('') || '<p class="empty">ما فيه طلبات جديدة. 👌</p>';
       var hist = coach.history.map(requestCard).join('');
-      show(staffShell('طلبات التسجيل', 'كل طلب هنا المدرب أضافه وسجّل مبلغه ومجموعة كل ابن، وولي الأمر سجّل بنفس رقم الطلب والجوال. بعد التفعيل الاشتراك يبدأ لوحده في المجموعة.',
+      show(staffShell('طلبات التسجيل', 'كل طلب هنا المدرب أضافه بالمدة والمبلغ، وولي الأمر سجّل بنفس رقم الطلب والجوال وكتب تاريخ ميلاد كل ابن. بعد التفعيل المدرب المسئول عن التسجيل يختار مجموعة كل ابن ومدربه حسب العمر.',
         '<div class="plist">' + cards + '</div>' + (hist ? '<h4 class="report-sub" style="margin-top:22px">آخر الطلبات اللي اتخذت فيها قرار</h4><div class="plist">' + hist + '</div>' : '')));
     });
   }
@@ -845,12 +845,12 @@
       });
     }
     function draw() {
-      var its = data.items, html = '<p class="muted">طلب <b class="num">' + esc(r.salla_order_no || '') + '</b> (' + esc(PAY_NAMES[r.payment_method] || '') + '). بعد التفعيل الاشتراك يبدأ لوحده في المجموعة المحددة لكل ابن.</p>';
+      var its = data.items, grouped = its.some(function (i) { return i.group_id; }), html = '<p class="muted">طلب <b class="num">' + esc(r.salla_order_no || '') + '</b> (' + esc(PAY_NAMES[r.payment_method] || '') + '). ' + (grouped ? 'بعد التفعيل الاشتراك يبدأ لوحده في المجموعة المحددة لكل ابن.' : 'بعد التفعيل هيظهر عند المدرب المسئول عن التسجيل علشان يختار مجموعة كل ابن ومدربه حسب العمر.') + '</p>';
       html += '<ul class="c-items">' + its.map(function (i, n) {
         return '<li><b>' + esc(kidName(i.player_id)) + kidAge(i.player_id) + '</b><span>' + (i.group_id ? '<b class="c-grp">' + esc(labelOf(i.group_id)) + '</b>' : 'المدرب هيختار المجموعة') +
           (i.start_date ? ' · ' + fmt(i.start_date) + ' ← ' + fmt(i.end_date) : '') + '</span>' +
-          (n < its.length - 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-ac-swap="' + i.id + ':' + its[n + 1].id + '">⇅ تبديل مع اللي تحته</button>' : '') + '</li>';
-      }).join('') + '</ul>' + (its.length > 1 ? '<p class="hint">لو ولي الأمر كتب الأبناء بترتيب مختلف عن الطلب، بدّلهم قبل التفعيل علشان كل ابن يروح مجموعته الصح.</p>' : '');
+          (grouped && n < its.length - 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-ac-swap="' + i.id + ':' + its[n + 1].id + '">⇅ تبديل مع اللي تحته</button>' : '') + '</li>';
+      }).join('') + '</ul>' + (grouped && its.length > 1 ? '<p class="hint">لو ولي الأمر كتب الأبناء بترتيب مختلف عن الطلب، بدّلهم قبل التفعيل علشان كل ابن يروح مجموعته الصح.</p>' : '');
       m.querySelector('#ac-body').innerHTML = html;
       m.querySelector('#ac-save').disabled = false;
     }
@@ -870,7 +870,7 @@
         closeModal();
         var lines = data.items.map(function (i) {
           var gr = groupOf(i.group_id), sl = gr ? slotsText(gr.group_slots) : '';
-          return '• ' + kidName(i.player_id) + ': ' + (gr ? labelOf(i.group_id) + (i.start_date ? '، من ' + fmt(i.start_date) + ' إلى ' + fmt(i.end_date) : '') + (sl ? '. المواعيد: ' + sl : '') : 'المدرب هيحدد المجموعة قريب');
+          return '• ' + kidName(i.player_id) + ': ' + (gr ? labelOf(i.group_id) + (i.start_date ? '، من ' + fmt(i.start_date) + ' إلى ' + fmt(i.end_date) : '') + (sl ? '. المواعيد: ' + sl : '') : 'المدرب هيحدد مجموعته ومواعيده قريب، وتلاقيها في حسابك');
         });
         loadCoachRequests().then(function () {
           waModal('تم تفعيل الحساب', 'أرسل لولي الأمر إن حسابه صار جاهز.', g.phone,
