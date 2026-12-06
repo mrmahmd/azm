@@ -15,7 +15,8 @@
     ['reports', 'التقارير الشهرية', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
     ['news', 'الإعلانات', '<path d="M3 11v3a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
     ['uniforms', 'الزي', '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>'],
-    ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>']
+    ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'],
+    ['expenses', 'المصروفات', '<path d="M5 4h14v16l-3-2-4 2-4-2-3 2zM9 9h6M9 13h6"/>']
   ];
   const SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
   const ATT = { present: ['حاضر', 'ok'], absent: ['غايب', 'bad'], excused: ['بعذر', 'warn'] };
@@ -46,11 +47,13 @@
     });
   }
 
-  function open({ sb, profile, root, ui, section }) {
+  function open({ sb, profile, root, ui, section, preview = false }) {
     const U = ui;
     const esc = U.esc;
     const isSupport = profile.role === 'support';
     const st = { section: SECTIONS.some(s => s[0] === section) ? section : 'home', data: null, filter: 'all', search: '', group: '', pstate: '', att: null, month: null };
+    const expenses = window.AZM_EXPENSES;
+    const expenseState = { month: null, rows: undefined, version: 0 };
 
     const today = () => U.iso(new Date());
     const toDate = s => { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); };
@@ -89,7 +92,7 @@
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids, expenseSet] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id, group_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
@@ -101,7 +104,8 @@
         sb.from('profiles').select('id, full_name').eq('role', 'coach').eq('status', 'active').order('full_name'),
         sb.from('settings').select('value').eq('key', 'academy_start').maybeSingle(),
         sb.from('settings').select('value').eq('key', 'registrar_coaches').maybeSingle(),
-        sb.rpc('coach_order_kids')
+        sb.rpc('coach_order_kids'),
+        expenses && profile.role === 'coach' ? sb.from('settings').select('value').eq('key', 'expense_coaches').maybeSingle() : { data: null }
       ]);
       if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
@@ -134,6 +138,7 @@
         academyStart: startSet.data && typeof startSet.data.value === 'string' ? startSet.data.value : '',
         // تسجيل المشتركين الجدد: الدعم الفني، والمدربين اللي في إعداد registrar_coaches (شادي). لو الإعداد مش موجود، كل المدربين
         canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, kidNames, items,
+        canViewExpenses: Array.isArray(expenseSet.data?.value) && expenseSet.data.value.includes(profile.id),
         sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data };
     }
 
@@ -238,7 +243,7 @@
     function shell(body) {
       const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length : 0;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
-      const nav = SECTIONS.map(([key, label, path]) => {
+      const nav = SECTIONS.filter(([key]) => key !== 'expenses' || d?.canViewExpenses).map(([key, label, path]) => {
         const n = key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : 0;
         return '<a href="#" data-coach-section="' + key + '"' + (st.section === key ? ' class="on" aria-current="page"' : '') + '>' + icon(path) + '<span>' + label + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>';
       }).join('') + (isSupport ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '');
@@ -348,6 +353,62 @@
         (rows.length ? '<div class="table-wrap"><table class="t c-table"><thead><tr><th>تاريخ التأكيد</th><th>رقم الطلب</th><th>اللاعب</th><th>المقاس</th><th>الحالة</th><th>المبلغ</th></tr></thead><tbody>' +
           rows.map(u => '<tr><td>' + (u.confirmed_at ? U.fmt(u.confirmed_at.slice(0, 10)) : '—') + '</td><td class="num">' + esc(u.order_no) + '</td><td>' + esc(u.player?.full_name || '') + '</td><td dir="ltr">' + esc(u.size) + '</td><td>' + (u.status === 'delivered' ? 'اتسلّم' : 'مستني التسليم') + '</td><td class="num">' + money(u.amount) + '</td></tr>').join('') +
           '</tbody><tfoot><tr><td colspan="5">الإجمالي</td><td class="num">' + money(total) + '</td></tr></tfoot></table></div>' : '<p class="empty">مفيش زي مؤكد لسه.</p>') + '</section>';
+    }
+
+    function expenseMonth() { return expenseState.month || monthStart(today()); }
+    function viewExpenses() {
+      const month = expenseMonth();
+      return '<h2 class="page-title">المصروفات</h2><section class="c-block">' +
+        '<form class="prow-actions" data-coach-expense-filter><div class="field"><label for="c-expense-month">شهر التقرير</label>' +
+        '<input id="c-expense-month" name="month" type="month" required max="' + today().slice(0, 7) + '" value="' + month.slice(0, 7) + '"></div>' +
+        '<button class="btn btn-ghost btn-sm">عرض</button>' + (!preview ?
+          '<button class="btn btn-gold btn-sm" type="button" data-coach-expense="new">إضافة مصروف مدفوع</button>' : '') + '</form>' +
+        (expenseState.rows === undefined ? '<p class="muted" role="status">جاري تحميل المصروفات…</p>' : expenses.ledger(expenseState.rows, esc, !preview)) +
+        '</section>';
+    }
+    async function loadExpenses() {
+      const version = ++expenseState.version, month = expenseMonth();
+      let rows;
+      try { rows = await expenses.read(sb, month, month); }
+      catch (error) { console.error(error); rows = null; }
+      if (version !== expenseState.version || st.section !== 'expenses' || !root.querySelector('[data-coach-expense-filter]')) return;
+      expenseState.rows = rows;
+      render();
+    }
+    function expenseModal(entry) {
+      const id = entry?.id || crypto.randomUUID();
+      const m = U.modal('<h3>' + (entry ? 'تعديل مصروف مدفوع' : 'إضافة مصروف مدفوع') + '</h3>' +
+        '<form class="form-grid"><div class="field"><label for="e-description">البيان</label><input id="e-description" name="description" maxlength="180" required value="' + esc(entry?.description || '') + '"></div>' +
+        '<div class="field"><label for="e-amount">المبلغ (ريال)</label><input id="e-amount" name="amount" type="number" min="0.01" max="1000000" step="0.01" required value="' + esc(entry?.amount ?? '') + '"></div>' +
+        '<div class="field"><label for="e-month">شهر التقرير</label><input id="e-month" name="month" type="month" max="' + today().slice(0, 7) + '" required value="' + (entry?.report_month || expenseMonth()).slice(0, 7) + '"></div>' +
+        '<div class="field"><label for="e-paid">تاريخ الصرف</label><input id="e-paid" name="paid_on" type="date" max="' + today() + '" required value="' + (entry ? entry.paid_on || '' : today()) + '"></div>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block">حفظ</button>' +
+        '<button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div></form>');
+      m.querySelector('form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.currentTarget, values = new FormData(form);
+        const btn = form.querySelector('button'), err = form.querySelector('[role="alert"]');
+        if (btn.disabled) return;
+        const description = values.get('description').trim();
+        if (!description) { err.textContent = 'اكتب بيان المصروف.'; return; }
+        const row = { description, amount: Number(values.get('amount')), report_month: values.get('month') + '-01', paid_on: values.get('paid_on') };
+        U.busy(btn, true, 'جاري الحفظ…');
+        let result;
+        try {
+          const table = sb.from('academy_expenses');
+          result = entry ? await table.update(row).eq('id', id).select('id').single()
+            : await table.upsert({ ...row, id }, { onConflict: 'id', ignoreDuplicates: true });
+        } catch (error) { result = { error }; }
+        U.busy(btn, false);
+        if (result.error) { err.textContent = 'تعذّر حفظ المصروف. حاول مرة أخرى.'; return; }
+        U.closeModal();
+        U.toast('تم حفظ المصروف ✓');
+        if (st.section !== 'expenses') return;
+        expenseState.month = row.report_month;
+        expenseState.rows = undefined;
+        render();
+        await loadExpenses();
+      });
     }
 
     /* ---------- الزي: المؤكد من الدعم الفني، والمدرب يسلّمه في الملعب ---------- */
@@ -710,14 +771,19 @@
           : '<p class="empty">لسه مفيش إعلانات.</p>') + '</section>';
     }
 
-    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments };
+    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses };
     function render() {
       root.innerHTML = shell(views[st.section](st.data));
       window.scrollTo(0, 0);
     }
     async function reload(silent) {
       if (!silent) root.innerHTML = shell('<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>');
-      try { st.data = await loadData(); render(); }
+      try {
+        st.data = await loadData();
+        if (st.section === 'expenses' && !st.data.canViewExpenses) st.section = 'home';
+        render();
+        if (st.section === 'expenses') await loadExpenses();
+      }
       catch (e) { console.error(e); root.innerHTML = shell('<p class="empty">تعذّر تحميل البيانات. اضغط «تحديث».</p>'); }
     }
 
@@ -914,14 +980,26 @@
     }
 
     /* ---------- الأحداث ---------- */
-    function go(section) { if (section !== st.section) U.navPush({ kind: 'coach', section }); st.section = section; render(); }
+    function go(section) {
+      if (section === 'expenses' && !st.data?.canViewExpenses) return;
+      if (section !== st.section) U.navPush({ kind: 'coach', section });
+      st.section = section;
+      render();
+      if (section === 'expenses') loadExpenses();
+    }
     root.onclick = async e => {
       const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
         '[data-uni-deliver], [data-uni-filter], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
-        '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del]');
+        '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense]');
       if (!t || t.disabled) return;
       e.preventDefault();
       const d = st.data;
+      if (t.dataset.coachExpense) {
+        if (!d?.canViewExpenses || preview) return;
+        const row = expenseState.rows?.find(item => item.id === t.dataset.coachExpense);
+        if (row || t.dataset.coachExpense === 'new') expenseModal(row);
+        return;
+      }
       if (t.dataset.uniDeliver) {
         const [id, on] = t.dataset.uniDeliver.split(':');
         if (on === '0' && !window.confirm('تلغي تسجيل التسليم؟')) return;
@@ -1014,6 +1092,16 @@
       if (first && st.att.q.trim()) first.click();
     };
     root.onsubmit = async e => {
+      const expenseFilter = e.target.closest('[data-coach-expense-filter]');
+      if (expenseFilter) {
+        e.preventDefault();
+        if (!st.data?.canViewExpenses) return;
+        expenseState.month = expenseFilter.elements.month.value + '-01';
+        expenseState.rows = undefined;
+        render();
+        await loadExpenses();
+        return;
+      }
       const news = e.target.closest('[data-coach-news-form]');
       if (news) {
         e.preventDefault();

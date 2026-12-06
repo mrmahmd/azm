@@ -2,6 +2,7 @@
   'use strict';
 
   const D = window.AZM_SUPERVISOR_DATA;
+  const expenses = window.AZM_EXPENSES;
   const tabs = {
     overview: 'نظرة عامة', players: 'المشتركون', subscriptions: 'الاشتراكات',
     finance: 'المالية', uniforms: 'مبيعات الزي', reports: 'التقارير'
@@ -148,7 +149,10 @@
       const jobs = { first: base() };
       if (tab === 'players' || tab === 'finance') jobs.parents = read.parents();
       if (tab === 'finance' || tab === 'subscriptions' || tab === 'overview') jobs.settings = read.settings(['offer_seats']);
-      if (tab === 'finance') jobs.items = read.financeItems();
+      if (tab === 'finance') {
+        jobs.items = read.financeItems();
+        if (expenses) jobs.expenses = expenses.read(sb, period.start, period.through).catch(() => null);
+      }
       if (tab === 'overview' && can('finance')) jobs.items = read.financeItems().catch(() => null);
       if (tab === 'reports' || tab === 'overview') jobs.attendance = read.attendance(period);
       if (tab === 'reports') jobs.reports = read.reports(period);
@@ -387,7 +391,8 @@
         '<p class="super-note">المبالغ هي اللي المدرب سجّلها فعلًا لكل ابن، من لحظة إضافة الطلب، حتى لو ولي الأمر لسه ما سجّلش حسابه. الدفعات اللي قبل الافتتاح (' + fmt(openingDay) + ') محسوبة في شهر الافتتاح، وتاريخ دفعها الحقيقي ظاهر في الجدول.</p>' +
         '<div class="grid grid-2">' + card('الإيراد حسب طريقة الدفع', methodChart) + card('جديد وتجديد', kindChart) + '</div>' +
         '<div class="super-section">' + subscriptionValueByStart(data.items) + '</div>' +
-        '<div class="super-section super-fin-ledger">' + card(state.output.title, filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>';
+        '<div class="super-section super-fin-ledger">' + card(state.output.title, filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>' +
+        (expenses ? '<div class="super-section">' + card('المصروفات المدفوعة', expenses.ledger(data.expenses, escape)) + '</div>' : '');
     }
 
     function reportOutput(data) {

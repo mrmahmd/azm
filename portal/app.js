@@ -760,7 +760,7 @@
   function openCoach(section) {
     if (!window.AZM_COACH) { show(viewStaffHome()); return Promise.resolve(); }
     staffView = 'new';
-    return window.AZM_COACH.open({ sb: sb, profile: profile, root: $('app'), ui: UI, section: section });
+    return window.AZM_COACH.open({ sb: sb, profile: profile, root: $('app'), ui: UI, section: section, preview: Boolean(viewing) });
   }
   function openSupport(area) {
     return window.AZM_SUPPORT.open({ sb: sb, profile: profile, root: $('app'), toast: toast, area: area,
