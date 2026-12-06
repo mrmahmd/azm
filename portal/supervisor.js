@@ -97,7 +97,7 @@
     const state = {
       tab: granted[0], sequence: 0, detail: 0, dataset: null, output: null,
       page: {}, group: '', search: '', filter: '', reportKind: 'summary',
-      fin: { method: '', status: '', group: '', search: '' }
+      fin: { method: '', status: '', group: '', search: '' }, financeView: 'subscriptions'
     };
 
     root.innerHTML = '<div class="shell supervisor-shell"><aside class="side"><div class="side-head">' +
@@ -331,7 +331,39 @@
       const rows = [...byMonth.keys()].sort().slice(-6).map(month => [D.monthName(month), byMonth.get(month)]);
       return card(heading, rows.length ? chart(rows, false, true) : empty('لا توجد اشتراكات مدفوعة للعرض.'));
     }
+    function financeNav(period) {
+      return title(period.label) + (expenses ? '<nav class="parent-tabs finance-tabs" aria-label="أقسام المالية">' +
+        [['subscriptions', 'الاشتراكات'], ['expenses', 'المصروفات']].map(([key, label]) =>
+          '<button type="button" data-super-fin-view="' + key + '" aria-pressed="' + (state.financeView === key) + '"' +
+          (state.financeView === key ? ' class="on"' : '') + '>' + label + '</button>').join('') + '</nav>' : '') + periodForm(false);
+    }
+    function financeExpenses(data) {
+      state.output = null;
+      const rows = data.expenses;
+      const header = financeNav(data.period);
+      const ledger = card('تفاصيل المصروفات المدفوعة', expenses.ledger(rows, escape));
+      if (rows === null) return header + ledger;
+      const categories = new Map();
+      let total = 0, largest = null;
+      for (const item of rows) {
+        const cents = Math.round(Number(item.amount) * 100);
+        total += cents;
+        const category = expenses.categoryName(item.category);
+        categories.set(category, (categories.get(category) || 0) + cents);
+        if (!largest || Number(item.amount) > Number(largest.amount)) largest = item;
+      }
+      const chartRows = [...categories].sort((a, b) => b[1] - a[1]).map(([category, cents]) => [category, cents / 100]);
+      const metrics = [
+        ['إجمالي المصروفات المدفوعة', money(total / 100), colors[0]],
+        ['عدد المصروفات', num(rows.length), colors[2]],
+        ['أكبر مصروف', money(largest ? Number(largest.amount) : null), colors[1], largest?.description]
+      ];
+      return header + '<div class="super-fin-summary">' + kpis(metrics, 'super-fin-kpis') + '</div>' +
+        (chartRows.length ? card('المصروفات حسب الفئة', chart(chartRows, false, true)) : '') +
+        '<div class="super-section">' + ledger + '</div>';
+    }
     function finance(data) {
+      if (expenses && state.financeView === 'expenses') return financeExpenses(data);
       const period = data.period;
       const sum = list => list.reduce((total, item) => total + (Number(item.amount) || 0), 0);
       const paidDay = item => D.today(new Date(item.payment.paid_at));
@@ -387,12 +419,11 @@
       const methodChart = chart(['salla', 'cash', 'card'].map((key, index) => [methodNames[key], sum(current.filter(item => item.order?.method === key)), colors[index]]), false, true);
       const kindChart = chart([['اشتراكات جديدة', sum(current.filter(item => item.order?.kind !== 'renewal')), colors[1]], ['تجديدات', sum(current.filter(item => item.order?.kind === 'renewal')), colors[0]]], false, true);
       const totalRow = rows.length ? '<p class="super-total">الإجمالي <b>' + money(sum(rows)) + '</b> · ' + num(rows.length) + ' اشتراك</p>' : '';
-      return title(period.label) + periodForm(false) + '<div class="super-fin-summary">' + kpis(tiles, 'super-fin-kpis') + '</div>' +
+      return financeNav(period) + '<div class="super-fin-summary">' + kpis(tiles, 'super-fin-kpis') + '</div>' +
         '<p class="super-note">المبالغ هي اللي المدرب سجّلها فعلًا لكل ابن، من لحظة إضافة الطلب، حتى لو ولي الأمر لسه ما سجّلش حسابه. الدفعات اللي قبل الافتتاح (' + fmt(openingDay) + ') محسوبة في شهر الافتتاح، وتاريخ دفعها الحقيقي ظاهر في الجدول.</p>' +
         '<div class="grid grid-2">' + card('الإيراد حسب طريقة الدفع', methodChart) + card('جديد وتجديد', kindChart) + '</div>' +
         '<div class="super-section">' + subscriptionValueByStart(data.items) + '</div>' +
-        '<div class="super-section super-fin-ledger">' + card(state.output.title, filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>' +
-        (expenses ? '<div class="super-section">' + card('المصروفات المدفوعة', expenses.ledger(data.expenses, escape)) + '</div>' : '');
+        '<div class="super-section super-fin-ledger">' + card(state.output.title, filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>';
     }
 
     function reportOutput(data) {
@@ -585,6 +616,10 @@
         load(control.dataset.superTab);
       }
       if (control.hasAttribute('data-super-refresh')) load();
+      if (control.dataset.superFinView && state.tab === 'finance' && can('finance')) {
+        state.financeView = control.dataset.superFinView;
+        render();
+      }
       if (control.dataset.superPlayer) showPlayer(control.dataset.superPlayer);
       if (control.dataset.superReport) showReport(control.dataset.superReport);
       if (control.dataset.superPage) {

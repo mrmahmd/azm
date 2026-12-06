@@ -374,6 +374,8 @@ table.t tr:hover td { background: rgba(255, 255, 255, .025); }
 .parent-tabs { display: flex; gap: 6px; margin-bottom: 14px; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); overflow-x: auto; }
 .parent-tabs button { flex: 1; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--text-soft); font-weight: 800; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
 .parent-tabs button.on { background: var(--gold); color: #0b1712; }
+.finance-tabs { width: min(100%, 360px); }
+[data-coach-expense-filter] { align-items: end; margin-bottom: 14px; }
 .expired-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; padding: 12px 14px; border-radius: 14px; background: rgba(224, 100, 79, .14); border: 1px solid rgba(224, 100, 79, .5); color: #ff9b88; font-weight: 800; }
 .expired-banner svg { width: 20px; height: 20px; }
 .expired-banner .btn { margin-inline-start: auto; }

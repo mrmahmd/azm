@@ -15,8 +15,7 @@
     ['reports', 'التقارير الشهرية', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
     ['news', 'الإعلانات', '<path d="M3 11v3a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
     ['uniforms', 'الزي', '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>'],
-    ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'],
-    ['expenses', 'المصروفات', '<path d="M5 4h14v16l-3-2-4 2-4-2-3 2zM9 9h6M9 13h6"/>']
+    ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>']
   ];
   const SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
   const ATT = { present: ['حاضر', 'ok'], absent: ['غايب', 'bad'], excused: ['بعذر', 'warn'] };
@@ -51,7 +50,7 @@
     const U = ui;
     const esc = U.esc;
     const isSupport = profile.role === 'support';
-    const st = { section: SECTIONS.some(s => s[0] === section) ? section : 'home', data: null, filter: 'all', search: '', group: '', pstate: '', att: null, month: null };
+    const st = { section: section === 'expenses' || SECTIONS.some(s => s[0] === section) ? section : 'home', data: null, filter: 'all', search: '', group: '', pstate: '', att: null, month: null };
     const expenses = window.AZM_EXPENSES;
     const expenseState = { month: null, rows: undefined, version: 0 };
 
@@ -243,9 +242,11 @@
     function shell(body) {
       const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length : 0;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
-      const nav = SECTIONS.filter(([key]) => key !== 'expenses' || d?.canViewExpenses).map(([key, label, path]) => {
+      const nav = SECTIONS.map(([key, label, path]) => {
         const n = key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : 0;
-        return '<a href="#" data-coach-section="' + key + '"' + (st.section === key ? ' class="on" aria-current="page"' : '') + '>' + icon(path) + '<span>' + label + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>';
+        const active = st.section === key || (key === 'payments' && st.section === 'expenses');
+        const title = key === 'payments' && d?.canViewExpenses ? 'المالية' : label;
+        return '<a href="#" data-coach-section="' + key + '"' + (active ? ' class="on" aria-current="page"' : '') + '>' + icon(path) + '<span>' + title + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>';
       }).join('') + (isSupport ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '');
       return '<div class="shell coach-shell"><aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة المدرب</span></div></div><nav aria-label="أقسام لوحة المدرب">' + nav + '</nav></aside>' +
         '<main class="main"><div class="topbar"><div class="who"><img src="' + U.LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name || '') + '<span class="role-badge">' + esc(U.ROLE_NAMES[profile.role] || '') + '</span></h1><p class="num">' + esc(profile.username) + '</p></div></div>' +
@@ -333,12 +334,19 @@
             (wa(phone, 'أهلًا ' + (p.parent?.full_name || '')) ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + esc(wa(phone, 'أهلًا ' + (p.parent?.full_name || ''))) + '">واتساب</a>' : '') + '</div></article>';
         }).join('') + '</div>' : '<p class="empty">مفيش مشتركين بالتصفية دي.</p>');
     }
+    function financeHeader(d) {
+      if (!d.canViewExpenses) return '<h2 class="page-title">مدفوعاتي</h2>';
+      return '<h2 class="page-title">المالية</h2><nav class="parent-tabs finance-tabs" aria-label="أقسام مالية المدرب">' +
+        [['payments', 'مدفوعاتي'], ['expenses', 'المصروفات']].map(([key, name]) =>
+          '<button type="button" data-coach-section="' + key + '" aria-pressed="' + (st.section === key) + '"' +
+          (st.section === key ? ' class="on"' : '') + '>' + name + '</button>').join('') + '</nav>';
+    }
     function viewPayments(d) {
       const rows = d.items.filter(i => i.payment_id && i.amount != null && (isSupport || i.order.created_by === profile.id)).sort((a, b) => b.order.created_at.localeCompare(a.order.created_at));
       const total = rows.reduce((s, i) => s + Number(i.amount), 0);
       const month = today().slice(0, 7);
       const monthTotal = rows.filter(i => i.order.created_at.slice(0, 7) === month).reduce((s, i) => s + Number(i.amount), 0);
-      return '<h2 class="page-title">مدفوعاتي</h2><p class="muted" style="margin-bottom:12px">' + (isSupport ? 'كل الدفعات المسجّلة.' : 'الدفعات اللي سجّلتها انت بس.') + '</p>' +
+      return financeHeader(d) + '<p class="muted" style="margin-bottom:12px">' + (isSupport ? 'كل الدفعات المسجّلة.' : 'الدفعات اللي سجّلتها انت بس.') + '</p>' +
         '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + money(monthTotal) + '</b><span>الشهر ده</span></div><div class="kpi" style="--c:var(--green)"><b>' + money(total) + '</b><span>الإجمالي</span></div></div>' +
         (rows.length ? '<div class="table-wrap"><table class="t c-table"><thead><tr><th>التاريخ</th><th>رقم الطلب</th><th>الطريقة</th><th>الابن</th><th>المدة</th><th>المبلغ</th></tr></thead><tbody>' +
           rows.map(i => '<tr><td>' + U.fmt(i.order.created_at.slice(0, 10)) + '</td><td class="num">' + esc(i.order.order_no) + '</td><td>' + esc(METHOD[i.order.method] || '') + (i.order.kind === 'renewal' ? ' · تجديد' : '') + '</td><td>' + esc(kidLabel(i, d)) + '</td><td>' + esc(MONTHS_LABEL[i.months] || '—') + '</td><td class="num">' + money(i.amount) + '</td></tr>').join('') +
@@ -356,9 +364,9 @@
     }
 
     function expenseMonth() { return expenseState.month || monthStart(today()); }
-    function viewExpenses() {
+    function viewExpenses(d) {
       const month = expenseMonth();
-      return '<h2 class="page-title">المصروفات</h2><section class="c-block">' +
+      return financeHeader(d) + '<section class="c-block">' +
         '<form class="prow-actions" data-coach-expense-filter><div class="field"><label for="c-expense-month">شهر التقرير</label>' +
         '<input id="c-expense-month" name="month" type="month" required max="' + today().slice(0, 7) + '" value="' + month.slice(0, 7) + '"></div>' +
         '<button class="btn btn-ghost btn-sm">عرض</button>' + (!preview ?
@@ -377,8 +385,11 @@
     }
     function expenseModal(entry) {
       const id = entry?.id || crypto.randomUUID();
+      const options = Object.entries(expenses.categories).map(([key, label]) => '<option value="' + key + '"' +
+        (key === (entry?.category || 'other') ? ' selected' : '') + '>' + label + '</option>').join('');
       const m = U.modal('<h3>' + (entry ? 'تعديل مصروف مدفوع' : 'إضافة مصروف مدفوع') + '</h3>' +
         '<form class="form-grid"><div class="field"><label for="e-description">البيان</label><input id="e-description" name="description" maxlength="180" required value="' + esc(entry?.description || '') + '"></div>' +
+        '<div class="field"><label for="e-category">الفئة</label><select id="e-category" name="category">' + options + '</select></div>' +
         '<div class="field"><label for="e-amount">المبلغ (ريال)</label><input id="e-amount" name="amount" type="number" min="0.01" max="1000000" step="0.01" required value="' + esc(entry?.amount ?? '') + '"></div>' +
         '<div class="field"><label for="e-month">شهر التقرير</label><input id="e-month" name="month" type="month" max="' + today().slice(0, 7) + '" required value="' + (entry?.report_month || expenseMonth()).slice(0, 7) + '"></div>' +
         '<div class="field"><label for="e-paid">تاريخ الصرف</label><input id="e-paid" name="paid_on" type="date" max="' + today() + '" required value="' + (entry ? entry.paid_on || '' : today()) + '"></div>' +
@@ -391,7 +402,8 @@
         if (btn.disabled) return;
         const description = values.get('description').trim();
         if (!description) { err.textContent = 'اكتب بيان المصروف.'; return; }
-        const row = { description, amount: Number(values.get('amount')), report_month: values.get('month') + '-01', paid_on: values.get('paid_on') };
+        const row = { description, category: values.get('category'), amount: Number(values.get('amount')),
+          report_month: values.get('month') + '-01', paid_on: values.get('paid_on') };
         U.busy(btn, true, 'جاري الحفظ…');
         let result;
         try {
