@@ -15,7 +15,8 @@
     ['reports', 'التقارير الشهرية', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
     ['news', 'الإعلانات', '<path d="M3 11v3a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
     ['uniforms', 'الزي', '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>'],
-    ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>']
+    ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'],
+    ['manage', 'إدارة اللاعبين', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5 1.4 0 2.7.4 3.8 1.1"/><circle cx="18" cy="17" r="2.5"/><path d="M18 12.5v2M18 19.5v2M13.5 17h2M20.5 17h2"/>']
   ];
   const SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
   const ATT = { present: ['حاضر', 'ok'], absent: ['غايب', 'bad'], excused: ['بعذر', 'warn'] };
@@ -83,6 +84,11 @@
     function fullDate(s) { return dayName(s) + ' ' + s.slice(0, 4); }
     function dayAfter(s) { const p = s.split('-'); const d = new Date(+p[0], +p[1] - 1, +p[2] + 1); return U.iso(d); }
     function ageText(birth) { const a = U.ageOf(birth); return a == null ? '' : 'العمر ' + a + (a >= 3 && a <= 10 ? ' سنوات' : ' سنة'); }
+    // التجميد اللي واقع فيه اليوم ده (الولد مش بيتحسب في الحضور، والنهاية اتمدّت بعدد الحصص)
+    function frozenOn(p, date) {
+      for (const s of p.subscriptions || []) for (const f of s.subscription_freezes || s.freezes || []) if (f.start_date <= date && f.end_date >= date) return f;
+      return null;
+    }
     function badge(text, kind) { return '<span class="st st-' + kind + '">' + esc(text) + '</span>'; }
     // إرسال الرسائل لأولياء الأمور عند الدعم الفني بس، فالمدرب ما يشوفش أزرار الواتساب
     function wa(phone, text) { return isSupport && U.validPhone(phone || '') ? U.waLink(phone, text) : null; }
@@ -91,10 +97,10 @@
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids, expenseSet] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids, expenseSet, manageSet] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id, group_id)').order('created_at', { ascending: false }),
-        sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date)').neq('status', 'archived').order('full_name'),
+        sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date, subscription_freezes(id, start_date, end_date))').neq('status', 'archived').order('full_name'),
         sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status, excuse, excuse_at)').gte('date', since).order('date', { ascending: false }),
         sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
         sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
@@ -104,8 +110,13 @@
         sb.from('settings').select('value').eq('key', 'academy_start').maybeSingle(),
         sb.from('settings').select('value').eq('key', 'registrar_coaches').maybeSingle(),
         sb.rpc('coach_order_kids'),
-        expenses && profile.role === 'coach' ? sb.from('settings').select('value').eq('key', 'expense_coaches').maybeSingle() : { data: null }
+        expenses && profile.role === 'coach' ? sb.from('settings').select('value').eq('key', 'expense_coaches').maybeSingle() : { data: null },
+        sb.rpc('can_manage_players')
       ]);
+      // إدارة لاعبين الأكاديمية كلها (شادي، إعداد player_managers): القائمة من دالة بتشوف كل المجموعات
+      const canManage = !manageSet.error && manageSet.data === true;
+      const manage = canManage ? await sb.rpc('manage_players') : null;
+      if (manage && manage.error) console.error(manage.error);
       if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
       const t = today();
@@ -120,7 +131,8 @@
         const last = subs[subs.length - 1];
         p.current = current; p.upcoming = upcoming; p.last = last;
         p.left = last ? Math.round((new Date(last.end_date) - new Date(t)) / 864e5) : null;
-        p.state = p.status === 'pending' ? 'waiting' : current ? (p.left <= 7 ? 'soon' : 'active') : upcoming ? 'upcoming' : last ? 'expired' : 'none';
+        p.freeze = frozenOn(p, t);
+        p.state = p.status === 'pending' ? 'waiting' : current ? (p.freeze ? 'frozen' : p.left <= 7 ? 'soon' : 'active') : upcoming ? 'upcoming' : last ? 'expired' : 'none';
       }
       const items = [];
       for (const o of orders.data) for (const i of o.order_items || []) items.push(Object.assign(i, { order: o }));
@@ -138,7 +150,8 @@
         // تسجيل المشتركين الجدد: الدعم الفني، والمدربين اللي في إعداد registrar_coaches (شادي). لو الإعداد مش موجود، كل المدربين
         canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, kidNames, items,
         canViewExpenses: Array.isArray(expenseSet.data?.value) && expenseSet.data.value.includes(profile.id),
-        sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data };
+        sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data,
+        canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [] };
     }
 
     const captain = captainName;
@@ -242,7 +255,7 @@
     function shell(body) {
       const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length : 0;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
-      const nav = SECTIONS.map(([key, label, path]) => {
+      const nav = SECTIONS.filter(([key]) => key !== 'manage' || d?.canManage).map(([key, label, path]) => {
         const n = key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : 0;
         const active = st.section === key || (key === 'payments' && st.section === 'expenses');
         const title = key === 'payments' && d?.canViewExpenses ? 'المالية' : label;
@@ -314,7 +327,7 @@
         (o.status === 'available' ? '<button type="button" class="btn btn-danger btn-sm" data-coach-delete="' + o.id + '">حذف</button>' : '') + '</div></article>';
     }
     function viewPlayers(d) {
-      const stateNames = { active: ['نشط', 'ok'], soon: ['بيخلص قريب', 'warn'], upcoming: ['لسه ما بدأش', 'info'], expired: ['منتهي', 'bad'], none: ['بدون اشتراك', 'off'], waiting: ['مستني المجموعة', 'warn'] };
+      const stateNames = { active: ['نشط', 'ok'], soon: ['بيخلص قريب', 'warn'], upcoming: ['لسه ما بدأش', 'info'], expired: ['منتهي', 'bad'], none: ['بدون اشتراك', 'off'], waiting: ['مستني المجموعة', 'warn'], frozen: ['متجمّد', 'info'] };
       const needle = st.search.trim();
       const list = d.players.filter(p => (!st.group || (p.group_id || 'none') === st.group) && (!st.pstate || p.state === st.pstate) &&
         (!needle || [p.full_name, p.parent?.full_name, p.parent?.phone, p.parent?.username].some(v => (v || '').includes(needle))));
@@ -329,7 +342,7 @@
           const phone = p.parent?.phone || p.parent?.username;
           return '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) + '</h3><p class="muted">' + esc(ageText(p.birth_date)) + ' · ' + esc(groupName(p.group_id)) + '</p></div>' + badge(l, k) + '</div>' +
             '<p class="muted">' + (p.last ? 'الاشتراك ' + U.fmt(p.last.start_date) + ' ← ' + U.fmt(p.last.end_date) + (p.left != null && p.left >= 0 ? ' · باقي ' + p.left + ' يوم' : '') : 'مفيش اشتراك لسه') +
-            ' · ولي الأمر ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(phone || '') + '</span></p>' +
+            (p.freeze ? ' · متجمّد لحد ' + U.fmt(p.freeze.end_date) : '') + ' · ولي الأمر ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(phone || '') + '</span></p>' +
             '<div class="prow-actions">' + (p.status === 'active' && p.group_id ? '<button type="button" class="btn btn-gold btn-sm" data-coach-renew="' + p.id + '">تجديد</button>' : '') +
             (wa(phone, 'أهلًا ' + (p.parent?.full_name || '')) ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + esc(wa(phone, 'أهلًا ' + (p.parent?.full_name || ''))) + '">واتساب</a>' : '') + '</div></article>';
         }).join('') + '</div>' : '<p class="empty">مفيش مشتركين بالتصفية دي.</p>');
@@ -458,7 +471,7 @@
     // لاعبين الحصة: اللي في المجموعة واشتراكهم شغّال يوم الحصة، ومعاهم أي حد اتسجّل له حضور فيها قبل كده
     function rosterFor(gid, date, ses) {
       const d = st.data;
-      const list = d.players.filter(p => p.group_id === gid && p.status === 'active' && (p.subscriptions || []).some(s => s.start_date <= date && s.end_date >= date));
+      const list = d.players.filter(p => p.group_id === gid && p.status === 'active' && (p.subscriptions || []).some(s => s.start_date <= date && s.end_date >= date) && !frozenOn(p, date));
       for (const r of (ses && ses.attendance) || []) if (!list.some(p => p.id === r.player_id) && d.playerMap.get(r.player_id)) list.push(d.playerMap.get(r.player_id));
       return list.sort((a, b) => a.full_name.localeCompare(b.full_name, 'ar'));
     }
@@ -783,7 +796,199 @@
           : '<p class="empty">لسه مفيش إعلانات.</p>') + '</section>';
     }
 
-    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses };
+    /* ---------- إدارة اللاعبين (شادي): نقل، تجميد، أرشفة ---------- */
+    const MANAGE_STATES = { active: ['نشط', 'ok'], soon: ['بيخلص قريب', 'warn'], frozen: ['متجمّد', 'info'], upcoming: ['لسه ما بدأش', 'info'],
+      expired: ['منتهي', 'bad'], none: ['بدون اشتراك', 'off'], waiting: ['مستني المجموعة', 'warn'], archived: ['مؤرشف', 'off'] };
+    const ARCHIVE_REASONS = ['انقطع عن التدريب', 'سافر', 'إصابة طويلة', 'طلب ولي الأمر'];
+    const MANAGE_ERRORS = [
+      [/later subscription/, 'فيه تجديد مسجّل بعد الاشتراك ده، فالتجميد مش متاح عليه.'],
+      [/freeze limit/, 'الحد الأقصى للتجميد 30 يوم في الاشتراك الواحد.'],
+      [/overlap/, 'فيه تجميد متسجّل في نفس الفترة أو بعدها.'],
+      [/outside subscription/, 'بداية التجميد لازم تكون جوه الاشتراك، ومش أقدم من أسبوع.'],
+      [/invalid dates/, 'راجع التواريخ: النهاية لازم تكون بعد البداية.'],
+      [/player not active/, 'اللاعب مش نشط.'],
+      [/same group/, 'اللاعب في المجموعة دي أصلًا.'],
+      [/invalid group/, 'المجموعة دي مش متاحة.'],
+      [/has history/, 'اللاعب ليه حضور أو اشتراكات، أرشفه بدل الحذف.'],
+      [/reason required/, 'اكتب السبب.'],
+      [/freeze over|not latest/, 'التجميد ده مينفعش يتفك من هنا.'],
+      [/not allowed/, 'الحساب ده مالوش صلاحية للعملية دي.']
+    ];
+    function manageError(err) { const m = MANAGE_ERRORS.find(([re]) => re.test(err.message || '')); return m ? m[1] : U.friendly(err); }
+    // نفس حساب قاعدة البيانات: أيام تدريب كل المجموعات النشطة
+    function allTrainDays() { return [...new Set((st.data?.allGroups || []).flatMap(g => (g.group_slots || []).map(s => s.weekday)))]; }
+    function addTrainDays(d, n, days) {
+      if (n <= 0) return d;
+      let x = d;
+      for (let k = 0, found = 0; k < n * 7 + 7; k++) { x = dayAfter(x); if (days.includes(dowOf(x)) && ++found === n) return x; }
+      return addDaysIso(d, n);
+    }
+    function addDaysIso(s, n) { const d = toDate(s); d.setDate(d.getDate() + n); return U.iso(d); }
+    function daysBetween(a, b) { return Math.round((toDate(b) - toDate(a)) / 864e5); }
+    function sessionsLabel(n) { return n === 1 ? 'حصة واحدة' : n === 2 ? 'حصتين' : n >= 3 && n <= 10 ? n + ' حصص' : n + ' حصة'; }
+    function coachOfGroup(gid) { const g = (st.data?.allGroups || []).find(x => x.id === gid); return g ? g.coach_id : null; }
+
+    function manageRows(d) {
+      const t = today();
+      return (d.manage || []).map(p => {
+        const subs = (p.subscriptions || []).slice().sort((a, b) => a.start_date.localeCompare(b.start_date));
+        const current = subs.filter(s => s.start_date <= t && s.end_date >= t).pop();
+        const last = subs[subs.length - 1];
+        const freeze = frozenOn(p, t);
+        const nextFreeze = last && (last.freezes || []).find(f => f.end_date >= t);
+        const left = last ? daysBetween(t, last.end_date) : null;
+        const state = p.status === 'archived' ? 'archived' : p.status === 'pending' ? 'waiting'
+          : current ? (freeze ? 'frozen' : left <= 7 ? 'soon' : 'active') : subs.some(s => s.start_date > t) ? 'upcoming' : last ? 'expired' : 'none';
+        return Object.assign({}, p, { subs, current, last, freeze, nextFreeze, left, state, coach_id: coachOfGroup(p.group_id) });
+      });
+    }
+    function viewManage(d) {
+      if (!d.manage) return '<h2 class="page-title">إدارة اللاعبين</h2><p class="empty">تعذّر تحميل قائمة اللاعبين. اضغط «تحديث».</p>';
+      const m = st.m || (st.m = { q: '', coach: '', group: '', state: 'live' });
+      const rows = manageRows(d), needle = m.q.trim();
+      const list = rows.filter(p => (m.state === 'live' ? p.state !== 'archived' : !m.state || p.state === m.state) &&
+        (!m.coach || p.coach_id === m.coach) && (!m.group || (p.group_id || 'none') === m.group) &&
+        (!needle || [p.full_name, String(p.member_no || ''), p.parent?.full_name, p.parent?.phone].some(v => (v || '').includes(needle))));
+      const live = rows.filter(p => p.status === 'active');
+      const groups = d.allGroups.slice().sort((a, b) => (parseInt(a.name.match(/\d+/)) || 0) - (parseInt(b.name.match(/\d+/)) || 0));
+      const kpis = d.coaches.map(c => '<div class="kpi" style="--c:var(--blue)"><b>' + live.filter(p => p.coach_id === c.id).length + '</b><span>مع ' + esc(captain(c.full_name)) + '</span></div>').join('');
+      return '<h2 class="page-title">إدارة اللاعبين <span class="muted">(' + list.length + ')</span></h2>' +
+        '<p class="muted" style="margin-bottom:12px">كل لاعبين الأكاديمية. انقل اللاعب لمجموعة تانية (والمدرب بيتغير معاها)، أو جمّد اشتراكه، أو أرشفه. كل عملية بتتسجّل باسمك.</p>' +
+        '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--green)"><b>' + live.length + '</b><span>لاعب نشط</span></div>' + kpis +
+        '<div class="kpi" style="--c:var(--gold)"><b>' + rows.filter(p => p.state === 'frozen').length + '</b><span>متجمّد</span></div>' +
+        '<div class="kpi" style="--c:var(--text-soft)"><b>' + rows.filter(p => p.state === 'archived').length + '</b><span>مؤرشف</span></div></div>' +
+        '<form class="c-filters" data-coach-manage-filter><input type="search" name="q" placeholder="اسم اللاعب أو رقم العضوية أو ولي الأمر أو الجوال" value="' + esc(m.q) + '">' +
+        '<select name="coach" aria-label="المدرب"><option value="">كل المدربين</option>' + d.coaches.map(c => '<option value="' + c.id + '"' + (m.coach === c.id ? ' selected' : '') + '>' + esc(captain(c.full_name)) + '</option>').join('') + '</select>' +
+        '<select name="group" aria-label="المجموعة"><option value="">كل المجموعات</option>' + groups.map(g => '<option value="' + g.id + '"' + (m.group === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') + '<option value="none"' + (m.group === 'none' ? ' selected' : '') + '>بدون مجموعة</option></select>' +
+        '<select name="state" aria-label="الحالة"><option value="live"' + (m.state === 'live' ? ' selected' : '') + '>كل غير المؤرشفين</option><option value=""' + (m.state === '' ? ' selected' : '') + '>الكل (ومعاهم المؤرشفين)</option>' +
+          Object.entries(MANAGE_STATES).map(([k, [l]]) => '<option value="' + k + '"' + (m.state === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+        '<button class="btn btn-ghost btn-sm">بحث</button></form>' +
+        (list.length ? '<div class="c-list">' + list.map(manageCard).join('') + '</div>' : '<p class="empty">مفيش لاعبين بالتصفية دي.</p>');
+    }
+    function manageCard(p) {
+      const [l, k] = MANAGE_STATES[p.state] || ['—', 'off'];
+      const s = p.last, t = today();
+      const subLine = s ? 'الاشتراك ' + U.fmt(s.start_date) + ' ← ' + U.fmt(s.end_date) + (p.left != null && p.left >= 0 ? ' · باقي ' + p.left + ' يوم' : '') : 'مفيش اشتراك';
+      const fz = p.nextFreeze;
+      const fzLine = fz ? (fz.start_date <= t ? 'متجمّد لحد ' : 'تجميد من ' + U.fmt(fz.start_date) + ' لحد ') + U.fmt(fz.end_date) + ' (' + sessionsLabel(fz.sessions) + ') · ' + fz.reason : '';
+      const a = [];
+      if (p.status === 'active') a.push('<button type="button" class="btn btn-gold btn-sm" data-manage="move:' + p.id + '">نقل</button>');
+      if (p.status === 'active' && fz) a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="unfreeze:' + p.id + '">' + (fz.start_date <= t ? 'فك التجميد' : 'إلغاء التجميد') + '</button>');
+      else if (p.status === 'active' && s && s.end_date >= t) a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="freeze:' + p.id + '">تجميد الاشتراك</button>');
+      if (p.status === 'archived') a.push('<button type="button" class="btn btn-gold btn-sm" data-manage="restore:' + p.id + '">استرجاع</button>');
+      else a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="archive:' + p.id + '">أرشفة</button>');
+      if (isSupport && !p.has_history) a.push('<button type="button" class="btn btn-danger btn-sm" data-manage="delete:' + p.id + '">حذف نهائي</button>');
+      return '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) +
+        (p.member_no ? ' <span class="muted num">#' + p.member_no + '</span>' : '') + '</h3><p class="muted">' + esc([ageText(p.birth_date), p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة'].filter(Boolean).join(' · ')) + '</p></div>' + badge(l, k) + '</div>' +
+        '<p class="muted">' + esc(subLine) + ' · ولي الأمر ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(p.parent?.phone || '') + '</span></p>' +
+        (fzLine ? '<p class="muted">❄ ' + esc(fzLine) + '</p>' : '') +
+        (p.status === 'archived' ? '<p class="muted">اتأرشف ' + (p.archived_at ? U.fmt(p.archived_at.slice(0, 10)) : '') + (p.archived_reason ? ' · ' + esc(p.archived_reason) : '') + '</p>' : '') +
+        '<div class="prow-actions">' + a.join('') + '</div></article>';
+    }
+    function manageAction(kind, id) {
+      const p = manageRows(st.data).find(x => x.id === id);
+      if (!p) return;
+      ({ move: moveModal, freeze: freezeModal, unfreeze: unfreezeModal, archive: archiveModal, restore: restoreModal, delete: deleteModal })[kind]?.(p);
+    }
+    async function manageRun(btn, err, call, done) {
+      U.busy(btn, true, 'جاري الحفظ…');
+      const res = await call();
+      U.busy(btn, false);
+      if (res.error) { console.error(res.error); err.textContent = manageError(res.error); return; }
+      U.closeModal(); U.toast(done); reload(true);
+    }
+    function moveModal(p) {
+      const gs = st.data.allGroups.filter(g => g.id !== p.group_id).sort((a, b) => (parseInt(a.name.match(/\d+/)) || 0) - (parseInt(b.name.match(/\d+/)) || 0));
+      if (!gs.length) { U.toast('مفيش مجموعة تانية'); return; }
+      const sug = suggestGroup(p.birth_date, gs);
+      const m = U.modal('<h3>نقل ' + esc(p.full_name) + '</h3><p class="muted">دلوقتي في ' + esc(p.group_id ? groupLabel(p.group_id) : 'بدون مجموعة') + (ageText(p.birth_date) ? ' · ' + esc(ageText(p.birth_date)) : '') + '.</p>' +
+        '<div class="field"><label for="mv-group">المجموعة الجديدة والمدرب</label><select id="mv-group">' + gs.map(g => '<option value="' + g.id + '"' + (g.id === sug ? ' selected' : '') + '>' + esc(groupLabel(g.id, true)) + '</option>').join('') + '</select></div>' +
+        '<p class="hint" id="mv-slots"></p>' +
+        '<p class="muted">الحضور القديم والمدفوعات بيفضلوا زي ما هم، والاشتراك بيكمل بنفس تواريخه مع المدرب الجديد. ولي الأمر هيوصله تنبيه في حسابه.</p>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>نقل اللاعب</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      const sel = m.querySelector('#mv-group'), slots = () => { const g = gs.find(x => x.id === sel.value); m.querySelector('#mv-slots').textContent = g && U.slotsText(g.group_slots) ? 'المواعيد: ' + U.slotsText(g.group_slots) : ''; };
+      sel.addEventListener('change', slots); slots();
+      m.querySelector('[data-ok]').addEventListener('click', function () {
+        const name = groupLabel(sel.value, true);
+        manageRun(this, m.querySelector('.form-error'), () => sb.rpc('manage_move_player', { p_player: p.id, p_group: sel.value }), 'اتنقل ' + p.full_name.split(' ')[0] + ' إلى ' + name);
+      });
+    }
+    function freezeModal(p) {
+      const s = p.last, t = today(), days = allTrainDays();
+      const used = (s.freezes || []).reduce((n, f) => n + daysBetween(f.start_date, f.end_date) + 1, 0), room = 30 - used;
+      if (room <= 0) { U.toast('الاشتراك ده استهلك الحد الأقصى للتجميد (30 يوم)'); return; }
+      const minFrom = [s.start_date, addDaysIso(t, -7)].sort().pop(), from0 = [t, s.start_date].sort().pop();
+      const m = U.modal('<h3>تجميد اشتراك ' + esc(p.full_name) + '</h3><p class="muted">الاشتراك ' + U.fmt(s.start_date) + ' ← ' + U.fmt(s.end_date) + '. الحصص اللي تقع في فترة التجميد بتتضاف لآخر الاشتراك، فاللاعب مش بيخسر ولا حصة.</p>' +
+        '<div class="form-grid two"><div class="field"><label for="fz-from">من</label><input id="fz-from" type="date" min="' + minFrom + '" max="' + s.end_date + '" value="' + from0 + '"></div>' +
+        '<div class="field"><label for="fz-to">إلى</label><input id="fz-to" type="date" value="' + addDaysIso(from0, Math.min(6, room - 1)) + '"></div></div>' +
+        '<p class="c-sess" id="fz-info" aria-live="polite"></p>' +
+        '<div class="field"><label for="fz-reason">السبب</label><input id="fz-reason" maxlength="300" placeholder="مثال: سفر، إصابة، امتحانات"></div>' +
+        '<p class="hint">الحد الأقصى 30 يوم في الاشتراك' + (used ? ' (متبقي ' + room + ' يوم)' : '') + '. ولي الأمر هيوصله تنبيه في حسابه بالنهاية الجديدة.</p>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>تجميد</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      const fromI = m.querySelector('#fz-from'), toI = m.querySelector('#fz-to'), info = m.querySelector('#fz-info'), err = m.querySelector('.form-error');
+      const calc = () => {
+        const from = fromI.value, to = toI.value;
+        toI.min = from || minFrom; toI.max = from ? addDaysIso(from, room - 1) : '';
+        if (!from || !to || to < from) { info.textContent = ''; return null; }
+        const n = sessionsBetween(from, to < s.end_date ? to : s.end_date, days).length;
+        const end = addTrainDays(to > s.end_date ? to : s.end_date, n, days);
+        const len = daysBetween(from, to) + 1;
+        info.innerHTML = 'مدة التجميد <b>' + (len === 1 ? 'يوم واحد' : len === 2 ? 'يومين' : len <= 10 ? len + ' أيام' : len + ' يوم') + '</b> · بيفوّت <b>' + sessionsLabel(n) + '</b><br>النهاية الجديدة: <b>' + esc(fullDate(end)) + '</b> بدل ' + esc(U.fmt(s.end_date));
+        return { from, to, n, end };
+      };
+      fromI.addEventListener('change', calc); toI.addEventListener('change', calc); calc();
+      m.querySelector('[data-ok]').addEventListener('click', function () {
+        err.textContent = '';
+        const v = calc(), reason = m.querySelector('#fz-reason').value.trim();
+        if (!v) { err.textContent = 'اختار تاريخ البداية والنهاية.'; return; }
+        if (daysBetween(v.from, v.to) + 1 > room) { err.textContent = 'الحد الأقصى ' + room + ' يوم.'; return; }
+        if (reason.length < 2) { m.querySelector('#fz-reason').focus(); err.textContent = 'اكتب سبب التجميد.'; return; }
+        manageRun(this, err, () => sb.rpc('manage_freeze', { p_sub: s.id, p_from: v.from, p_to: v.to, p_reason: reason }), 'اتجمّد الاشتراك ✓ النهاية الجديدة ' + U.fmt(v.end));
+      });
+    }
+    function unfreezeModal(p) {
+      const f = p.nextFreeze, started = f.start_date <= today();
+      const m = U.modal('<h3>' + (started ? 'فك تجميد ' : 'إلغاء تجميد ') + esc(p.full_name) + '</h3><p class="muted">' +
+        (started ? 'التدريب يرجع من النهارده، ونهاية الاشتراك تتحسب على الحصص اللي فاتت فعلًا بس.' : 'التجميد (' + U.fmt(f.start_date) + ' ← ' + U.fmt(f.end_date) + ') هيتلغي، ونهاية الاشتراك ترجع ' + U.fmt(f.base_end) + ' زي ما كانت.') + '</p>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>' + (started ? 'فك التجميد' : 'إلغاء التجميد') + '</button><button class="btn btn-ghost btn-block" type="button" data-close>رجوع</button></div>');
+      m.querySelector('[data-ok]').addEventListener('click', function () {
+        manageRun(this, m.querySelector('.form-error'), () => sb.rpc('manage_unfreeze', { p_freeze: f.id }), started ? 'اتفك التجميد ✓' : 'اتلغى التجميد ✓');
+      });
+    }
+    function archiveModal(p) {
+      const m = U.modal('<h3>أرشفة ' + esc(p.full_name) + '</h3><p class="muted">اللاعب هيختفي من الحضور وقوائم المدربين، وبياناته وحضوره ومدفوعاته بتفضل محفوظة. تقدر تسترجعه في أي وقت من هنا.</p>' +
+        '<div class="chips" style="margin-bottom:10px">' + ARCHIVE_REASONS.map(r => '<button type="button" data-reason="' + esc(r) + '">' + esc(r) + '</button>').join('') + '</div>' +
+        '<div class="field"><label for="ar-reason">السبب</label><input id="ar-reason" maxlength="300" placeholder="اختار سبب أو اكتبه"></div>' +
+        (p.current ? '<p class="hint">⚠ اللاعب عنده اشتراك شغّال لحد ' + U.fmt(p.last.end_date) + '. لو هو مسافر فترة وراجع، التجميد أنسب.</p>' : '') +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-danger btn-block" type="button" data-ok>أرشفة</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      const input = m.querySelector('#ar-reason');
+      m.querySelectorAll('[data-reason]').forEach(b => b.addEventListener('click', () => { input.value = b.dataset.reason; m.querySelectorAll('[data-reason]').forEach(x => x.classList.toggle('on', x === b)); }));
+      m.querySelector('[data-ok]').addEventListener('click', function () {
+        const err = m.querySelector('.form-error'), reason = input.value.trim();
+        if (reason.length < 2) { input.focus(); err.textContent = 'اختار أو اكتب سبب الأرشفة.'; return; }
+        manageRun(this, err, () => sb.rpc('manage_archive_player', { p_player: p.id, p_reason: reason }), 'اتأرشف ' + p.full_name.split(' ')[0]);
+      });
+    }
+    function restoreModal(p) {
+      const m = U.modal('<h3>استرجاع ' + esc(p.full_name) + '</h3><p class="muted">هيرجع ' + (p.group_id ? 'لمجموعة ' + esc(groupLabel(p.group_id, true)) : 'من غير مجموعة') + '. لو اشتراكه خلص، سجّل له تجديد بعد الاسترجاع.</p>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>استرجاع</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      m.querySelector('[data-ok]').addEventListener('click', function () {
+        manageRun(this, m.querySelector('.form-error'), () => sb.rpc('manage_restore_player', { p_player: p.id }), 'رجع ' + p.full_name.split(' ')[0] + ' ✓');
+      });
+    }
+    function deleteModal(p) {
+      if (!isSupport) return;
+      const m = U.modal('<h3>حذف نهائي</h3><p class="muted">ده للتسجيل الغلط بس. الحذف مينفعش يترجع. اكتب اسم اللاعب <b>' + esc(p.full_name) + '</b> للتأكيد.</p>' +
+        '<div class="field"><input id="dl-name" autocomplete="off"></div><p class="form-error" role="alert"></p>' +
+        '<div class="actions"><button class="btn btn-danger btn-block" type="button" data-ok>حذف نهائي</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      m.querySelector('[data-ok]').addEventListener('click', function () {
+        const err = m.querySelector('.form-error');
+        if (m.querySelector('#dl-name').value.trim() !== p.full_name.trim()) { err.textContent = 'الاسم مش مطابق.'; return; }
+        manageRun(this, err, () => sb.rpc('manage_delete_player', { p_player: p.id }), 'اتحذف اللاعب');
+      });
+    }
+
+    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses, manage: viewManage };
     function render() {
       root.innerHTML = shell(views[st.section](st.data));
       window.scrollTo(0, 0);
@@ -792,7 +997,7 @@
       if (!silent) root.innerHTML = shell('<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>');
       try {
         st.data = await loadData();
-        if (st.section === 'expenses' && !st.data.canViewExpenses) st.section = 'home';
+        if ((st.section === 'expenses' && !st.data.canViewExpenses) || (st.section === 'manage' && !st.data.canManage)) st.section = 'home';
         render();
         if (st.section === 'expenses') await loadExpenses();
       }
@@ -994,6 +1199,7 @@
     /* ---------- الأحداث ---------- */
     function go(section) {
       if (section === 'expenses' && !st.data?.canViewExpenses) return;
+      if (section === 'manage' && !st.data?.canManage) return;
       if (section !== st.section) U.navPush({ kind: 'coach', section });
       st.section = section;
       render();
@@ -1002,7 +1208,7 @@
     root.onclick = async e => {
       const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
         '[data-uni-deliver], [data-uni-filter], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
-        '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense]');
+        '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense], [data-manage]');
       if (!t || t.disabled) return;
       e.preventDefault();
       const d = st.data;
@@ -1010,6 +1216,12 @@
         if (!d?.canViewExpenses || preview) return;
         const row = expenseState.rows?.find(item => item.id === t.dataset.coachExpense);
         if (row || t.dataset.coachExpense === 'new') expenseModal(row);
+        return;
+      }
+      if (t.dataset.manage) {
+        if (!d?.canManage || preview) return;
+        const [kind, id] = t.dataset.manage.split(':');
+        manageAction(kind, id);
         return;
       }
       if (t.dataset.uniDeliver) {
@@ -1127,6 +1339,8 @@
         U.toast('اتنشر الإعلان'); reload(true);
         return;
       }
+      const mf = e.target.closest('[data-coach-manage-filter]');
+      if (mf) { e.preventDefault(); st.m = { q: mf.q.value, coach: mf.coach.value, group: mf.group.value, state: mf.state.value }; render(); return; }
       const f = e.target.closest('[data-coach-players-filter]');
       if (!f) return;
       e.preventDefault();

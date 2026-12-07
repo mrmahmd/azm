@@ -48,17 +48,21 @@
       for (; d <= e && n < 2000; d.setDate(d.getDate() + 1)) if (days.includes(d.getDay())) n++;
       return n;
     }
+    // أيام التجميد: الحصص اللي فيها مش بتتحسب، والنهاية اتمدّت بعددها
+    const freezesOf = p => (p.subscriptions || []).flatMap(s => s.subscription_freezes || []);
+    const frozenOn = (p, d) => freezesOf(p).find(f => f.start_date <= d && f.end_date >= d) || null;
+    function frozenCount(p, a, b) { return freezesOf(p).reduce((n, f) => n + countDays(f.start_date > a ? f.start_date : a, f.end_date < b ? f.end_date : b, p.days), 0); }
     const kidDays = p => [...new Set(((p.groups && p.groups.group_slots) || []).map(s => s.weekday))];
     const firstName = p => p.full_name.split(' ')[0];
 
     /* ---------- البيانات ---------- */
     async function load() {
-      const players = await sb.from('players').select('id, full_name, status, group_id, groups(name, group_slots(weekday, start_time, end_time)), subscriptions(id, plan, start_date, end_date)')
+      const players = await sb.from('players').select('id, full_name, status, group_id, groups(name, group_slots(weekday, start_time, end_time)), subscriptions(id, plan, start_date, end_date, subscription_freezes(id, start_date, end_date, sessions))')
         .eq('parent_id', profile.id).neq('status', 'archived').order('created_at');
       if (players.error) throw players.error;
       const kids = players.data, ids = kids.map(p => p.id), subIds = kids.flatMap(p => (p.subscriptions || []).map(s => s.id));
       const gids = [...new Set(kids.map(p => p.group_id).filter(Boolean))];
-      const [amounts, uniforms, reports, sessions, news, absences] = await Promise.all([
+      const [amounts, uniforms, reports, sessions, news, absences, notices] = await Promise.all([
         !subIds.length ? { data: [] } : viewing
           ? sb.from('payments').select('subscription_id, amount, payment_method').in('subscription_id', subIds)
           : sb.rpc('my_subscription_amounts'),
@@ -67,7 +71,9 @@
         gids.length ? sb.from('sessions').select('id, group_id, date, start_time, is_cancelled').in('group_id', gids).gte('date', today()).lte('date', addDays(today(), 28)) : { data: [] },
         sb.from('announcements').select('id, title, body, group_id, created_at').order('created_at', { ascending: false }).limit(10),
         // الغياب في آخر 45 يوم: تنبيه لولي الأمر لحد ما يشوفه أو يبعت عذر
-        ids.length ? sb.from('attendance').select('session_id, player_id, status, excuse, parent_seen_at, recorded_at, session:sessions(date, start_time, is_cancelled)').in('player_id', ids).eq('status', 'absent').gte('recorded_at', addDays(today(), -45)) : { data: [] }
+        ids.length ? sb.from('attendance').select('session_id, player_id, status, excuse, parent_seen_at, recorded_at, session:sessions(date, start_time, is_cancelled)').in('player_id', ids).eq('status', 'absent').gte('recorded_at', addDays(today(), -45)) : { data: [] },
+        // تنبيهات الأكاديمية (نقل لمجموعة، تجميد الاشتراك) لحد ما ولي الأمر يشوفها
+        ids.length ? sb.from('player_notices').select('id, player_id, kind, title, body, created_at').in('player_id', ids).is('seen_at', null).gte('created_at', addDays(today(), -30)).order('created_at', { ascending: false }) : { data: [] }
       ]);
       const amount = new Map();
       for (const a of amounts.error ? [] : amounts.data || []) {
@@ -85,6 +91,7 @@
         p.upcoming = subs.find(s => s.start_date > t) || null;
         p.sub = p.current || p.upcoming || subs[subs.length - 1] || null;
         p.days = kidDays(p);
+        p.freeze = frozenOn(p, t) || freezesOf(p).filter(f => f.start_date > t).sort((a, b) => a.start_date.localeCompare(b.start_date))[0] || null;
         p.uniforms = uni.filter(u => u.player_id === p.id);
         // حالة الزي: آخر طلب شغّال (مسلَّم/مؤكد/مراجعة) وإلا آخر مرفوض
         const live = p.uniforms.find(u => u.status === 'delivered') || p.uniforms.find(u => u.status === 'confirmed') || p.uniforms.find(u => u.status === 'pending');
@@ -94,7 +101,8 @@
       if (absences.error) console.error(absences.error);
       const abs = (absences.error ? [] : absences.data).filter(a => a.session && !a.session.is_cancelled)
         .sort((a, b) => (b.session.date + b.session.start_time).localeCompare(a.session.date + a.session.start_time));
-      st.d = { kids, absences: abs, reports: reports.error ? [] : reports.data, sessions: sessions.error ? [] : sessions.data,
+      if (notices.error) console.error(notices.error);
+      st.d = { kids, absences: abs, notices: notices.error ? [] : notices.data, reports: reports.error ? [] : reports.data, sessions: sessions.error ? [] : sessions.data,
         news: (news.error ? [] : news.data).filter(n => !n.group_id || gids.includes(n.group_id)) };
     }
 
@@ -103,10 +111,12 @@
       const s = p.sub;
       if (p.status === 'pending' || !s) return { pending: true, badge: '<span class="st st-warn">بانتظار المدرب</span>' };
       const t = today(), left = dayDiff(t, s.end_date), started = s.start_date <= t;
-      const total = countDays(s.start_date, s.end_date, p.days);
-      const done = started ? countDays(s.start_date, t < s.end_date ? addDays(t, -1) : s.end_date, p.days) : 0;
+      const total = countDays(s.start_date, s.end_date, p.days) - frozenCount(p, s.start_date, s.end_date);
+      const doneTo = t < s.end_date ? addDays(t, -1) : s.end_date;
+      const done = started ? countDays(s.start_date, doneTo, p.days) - frozenCount(p, s.start_date, doneTo) : 0;
       const remain = Math.max(0, total - done);
-      const badge = left < 0 ? '<span class="st st-bad">منتهي</span>' : !started ? '<span class="st st-info">يبدأ ' + U.fmt(s.start_date) + '</span>'
+      const frozen = left >= 0 && frozenOn(p, t);
+      const badge = left < 0 ? '<span class="st st-bad">منتهي</span>' : frozen ? '<span class="st st-info">متجمّد لحد ' + U.fmt(frozen.end_date) + '</span>' : !started ? '<span class="st st-info">يبدأ ' + U.fmt(s.start_date) + '</span>'
         : left <= 7 ? '<span class="st st-warn">باقي ' + left + ' يوم</span>' : '<span class="st st-ok">نشط</span>';
       return { s, left, started, total, done, remain, badge, expired: left < 0, soon: left >= 0 && left <= 7 && !p.upcoming };
     }
@@ -121,7 +131,8 @@
       if (!s || p.status !== 'active' || !slots.length) return out;
       const now = new Date(), t = today();
       let d = s.start_date > t ? s.start_date : t;
-      for (let k = 0; k < 60 && out.length < limit && d <= s.end_date; k++, d = addDays(d, 1)) {
+      for (let k = 0; k < 90 && out.length < limit && d <= s.end_date; k++, d = addDays(d, 1)) {
+        if (frozenOn(p, d)) continue;
         const dow = toDate(d).getDay();
         slots.filter(x => x.weekday === dow).sort((a, b) => a.start_time.localeCompare(b.start_time)).forEach(x => {
           if (out.length >= limit) return;
@@ -178,6 +189,8 @@
         if (p.status === 'pending') out.push(['info', 'المدرب بيحدد مجموعة ' + firstName(p), 'هيظهر لك موعد الحصص ومدة الاشتراك أول ما يخلص.', null]);
         else if (i.expired && !p.upcoming) out.push(['bad', 'اشتراك ' + firstName(p) + ' خلص', 'انتهى ' + U.fmt(i.s.end_date) + '. جدّد علشان ' + firstName(p) + ' يكمّل التدريب.', ['تفاصيل الاشتراك', 'subscription']]);
         else if (i.soon) out.push(['warn', 'اشتراك ' + firstName(p) + ' يخلص بعد ' + (i.left === 0 ? 'النهارده' : i.left + ' يوم'), 'باقي ' + i.remain + ' حصة. جدّد بدري علشان ما يفوتش تمرين.', ['تفاصيل الاشتراك', 'subscription']]);
+        if (p.status === 'active' && p.freeze && !i.expired) out.push(['info', p.freeze.start_date <= today() ? 'اشتراك ' + firstName(p) + ' متجمّد لحد ' + U.fmt(p.freeze.end_date) : 'اشتراك ' + firstName(p) + ' هيتجمّد من ' + U.fmt(p.freeze.start_date) + ' لحد ' + U.fmt(p.freeze.end_date),
+          'التدريب بيرجع بعد التجميد، والحصص اللي فاتت اتضافت لآخر الاشتراك. النهاية الجديدة ' + U.fmt(i.s.end_date) + '.', ['تفاصيل الاشتراك', 'subscription']]);
         if (p.status === 'active') {
           if (p.uState === 'none') out.push(['gold', firstName(p) + ' لسه ماعندوش زي الأكاديمية', 'الزي الرسمي 99 ريال شامل الشراريب والشنطة.', ['اطلب الزي', 'uniform']]);
           if (p.uState === 'rejected') out.push(['bad', 'طلب زي ' + firstName(p) + ' محتاج تعديل', p.uniform.reject_reason || '', ['عدّل الطلب', 'uniform']]);
@@ -211,12 +224,16 @@
       const latest = st.d.news[0];
       return '<section class="pp-hero"><div><p class="muted">' + greet + '</p><h2>' + esc(first || 'أهلًا') + ' 👋</h2><p class="muted">' + longDate(today()) + ' ' + new Date().getFullYear() + '</p></div>' +
         (next ? '<div class="pp-next"><span>الحصة الجاية</span><b>' + esc(whenText(next.date)) + '</b><em>' + U.t12(next.slot.start_time) + ' · ' + esc(firstName(next.kid)) + '</em><a href="' + U.MAP_URL + '" target="_blank" rel="noopener">' + esc(U.VENUE) + ' · الخرائط ←</a></div>' : '') + '</section>' +
-        (al.length || unseenAbsences().length ? '<section class="pp-sec"><h3 class="pp-h">محتاج انتباهك</h3><div class="pp-alerts">' + absenceCards() + alertCards(al) + '</div></section>' : '') +
+        (al.length || unseenAbsences().length || (st.d.notices || []).length ? '<section class="pp-sec"><h3 class="pp-h">محتاج انتباهك</h3><div class="pp-alerts">' + noticeCards() + absenceCards() + alertCards(al) + '</div></section>' : '') +
         '<section class="pp-sec"><h3 class="pp-h">أبنائي</h3><div class="pp-kids">' + cards + '</div></section>' +
         (latest ? '<section class="pp-sec"><h3 class="pp-h">آخر إعلان</h3><article class="pp-news"><b>' + esc(latest.title) + '</b><p>' + esc(latest.body) + '</p><span class="muted">' + U.fmt(latest.created_at.slice(0, 10)) + '</span></article></section>' : '');
     }
     /* ---------- الغياب: تنبيه لولي الأمر، والحضور بيتسجّل في السجل بس ---------- */
     const kidOf = id => st.d.kids.find(p => p.id === id);
+    function noticeCards() {
+      return (st.d.notices || []).filter(n => kidOf(n.player_id)).map(n => '<article class="pp-alert pp-info"><div><b>' + esc(n.title) + '</b><p>' + esc(n.body) + '</p></div>' +
+        (viewing ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-pp-notice="' + n.id + '">تمام</button>') + '</article>').join('');
+    }
     function unseenAbsences() { return (st.d.absences || []).filter(a => !a.parent_seen_at && !a.excuse && kidOf(a.player_id)); }
     function absenceCards() {
       return unseenAbsences().map(a => {
@@ -294,6 +311,7 @@
           '<div class="pp-sub-grid"><div class="pp-amount"><span>قيمة الاشتراك</span><b>' + (s.pay ? money(s.pay.amount) : '—') + '</b><em>' + esc(U.durationLabel(s, p.groups && p.groups.group_slots)) + (s.pay && METHOD[s.pay.method] ? ' · ' + METHOD[s.pay.method] : '') + '</em></div>' +
           '<div class="pp-dates"><div><span>تاريخ البدء</span><b>' + longDate(s.start_date) + '</b><em>' + s.start_date.slice(0, 4) + '</em></div><i aria-hidden="true">←</i><div><span>تاريخ الانتهاء</span><b>' + longDate(s.end_date) + '</b><em>' + s.end_date.slice(0, 4) + '</em></div></div></div>' +
           (i.total ? '<div class="pp-progress"><div class="pp-progress-top"><span>' + (i.started ? 'خلص ' + i.done + ' من ' + i.total + ' حصة' : 'يبدأ بعد ' + dayDiff(today(), s.start_date) + ' يوم') + '</span><b>' + (i.expired ? 'منتهي' : 'باقي ' + i.remain + ' حصة') + '</b></div><div class="bar" style="--c:' + (i.expired ? 'var(--red)' : i.soon ? 'var(--yellow)' : 'var(--green)') + '"><i style="width:' + pct + '%"></i></div></div>' : '') +
+          ((s.subscription_freezes || []).length ? '<div class="pp-renew"><span class="st st-info">تجميد</span> ' + s.subscription_freezes.map(f => 'من ' + U.fmt(f.start_date) + ' إلى ' + U.fmt(f.end_date) + ' (' + f.sessions + ' حصة اتضافت للآخر)').join('، ') + '</div>' : '') +
           (p.upcoming && p.upcoming !== s ? '<div class="pp-renew"><span class="st st-ok">التجديد جاهز</span> ' + esc(U.durationLabel(p.upcoming, p.groups && p.groups.group_slots)) + ' من ' + U.fmt(p.upcoming.start_date) + ' إلى ' + U.fmt(p.upcoming.end_date) + (p.upcoming.pay ? ' · ' + money(p.upcoming.pay.amount) : '') + '</div>' : '') +
           (i.expired || i.soon ? '<div class="pp-renew warn"><p>' + (i.expired ? 'الاشتراك انتهى.' : 'الاشتراك قرب يخلص.') + ' تقدر تجدّد من متجر سلة أو كاش مع المدرب في الملعب.</p><a class="btn btn-gold btn-sm" href="' + esc(C.sallaUrl || '#') + '" target="_blank" rel="noopener">جدّد من المتجر</a></div>' : '') +
           (past.length ? '<details class="pp-history"><summary>الاشتراكات السابقة (' + past.length + ')</summary><ul>' + past.reverse().map(x => '<li><span>' + U.fmt(x.start_date) + ' ← ' + U.fmt(x.end_date) + ' ' + x.end_date.slice(0, 4) + '</span><b>' + (x.pay ? money(x.pay.amount) : '—') + '</b></li>').join('') + '</ul></details>' : '') + '</article>';
@@ -509,7 +527,7 @@
 
     /* ---------- الأحداث ---------- */
     shell.addEventListener('click', e => {
-      const t = e.target.closest('[data-pp-section], [data-pp-go], [data-pp-refresh], [data-pp-uni], [data-pp-kidtab], [data-pp-excuse], [data-pp-seen]');
+      const t = e.target.closest('[data-pp-section], [data-pp-go], [data-pp-refresh], [data-pp-uni], [data-pp-kidtab], [data-pp-excuse], [data-pp-seen], [data-pp-notice]');
       if (!t) return;
       if (t.dataset.ppSection) { e.preventDefault(); go(t.dataset.ppSection); return; }
       if (t.dataset.ppGo) {
@@ -518,6 +536,12 @@
       }
       if (t.hasAttribute('data-pp-refresh')) { st.d = null; render(); return; }
       if (t.dataset.ppExcuse) { const [sid, pid] = t.dataset.ppExcuse.split('|'); excuseModal(sid, pid); return; }
+      if (t.dataset.ppNotice) {
+        const id = Number(t.dataset.ppNotice);
+        U.busy(t, true, '…');
+        sb.rpc('parent_notice_seen', { p_id: id }).then(r => { if (r.error) console.error(r.error); st.d.notices = st.d.notices.filter(n => n.id !== id); render(); });
+        return;
+      }
       if (t.dataset.ppSeen) { U.busy(t, true, '…'); markSeen(t.dataset.ppSeen).then(render); return; }
       if (t.dataset.ppKidtab) {
         st.kid = t.dataset.ppKidtab; U.navPush({ kind: 'parent', section: 'progress', kid: st.kid });

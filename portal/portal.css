@@ -676,6 +676,7 @@ table.t.wide { min-width: 760px; }
 .pp-alert.pp-warn { border-inline-start-color: var(--yellow); }
 .pp-alert.pp-bad { border-inline-start-color: var(--red); }
 .pp-alert.pp-ok { border-inline-start-color: var(--green); }
+.pp-alert.pp-info { border-inline-start-color: var(--blue); }
 
 .pp-kids { display: grid; gap: 12px; }
 .pp-kid { display: grid; gap: 12px; padding: 16px; border-radius: 18px; background: linear-gradient(160deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .015)); border: 1px solid var(--line); }
