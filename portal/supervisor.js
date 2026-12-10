@@ -144,8 +144,11 @@
       };
     }
     async function fetchData(tab) {
-      const periodMode = tab === 'overview' ? 'month' : periodSelection.mode;
-      const period = D.periodFor(tab === 'overview' ? currentMonth : periodSelection.month, periodMode, now);
+      const allMonths = tab === 'finance' && periodSelection.mode === 'all';
+      const periodMode = tab === 'overview' || periodSelection.mode === 'all' ? 'month' : periodSelection.mode;
+      // «كل الشهور» في المالية: من شهر التأسيس حتى اليوم
+      const period = allMonths ? { start: window.AZM_FINANCE.START, end: now, through: now, label: 'كل الشهور منذ التأسيس', all: true }
+        : D.periodFor(tab === 'overview' ? currentMonth : periodSelection.month, periodMode, now);
       const jobs = { first: base() };
       if (tab === 'players' || tab === 'finance') jobs.parents = read.parents();
       if (tab === 'finance' || tab === 'subscriptions' || tab === 'overview') jobs.settings = read.settings(['offer_seats']);
@@ -290,7 +293,7 @@
       const kinds = Object.entries(reportTypes).filter(([key]) => key !== 'finance' || can('finance'));
       return '<form class="super-tools" data-super-period>' +
         (withReportKind ? labelSelect('التقرير', 'kind', kinds, state.reportKind) : '') +
-        labelSelect('الفترة', 'mode', [['month', 'شهر'], ['quarter', 'ربع سنة'], ['year', 'سنة']], periodSelection.mode) +
+        labelSelect('الفترة', 'mode', [['month', 'شهر'], ['quarter', 'ربع سنة'], ['year', 'سنة'], ...(withReportKind ? [] : [['all', 'كل الشهور']])], withReportKind && periodSelection.mode === 'all' ? 'month' : periodSelection.mode) +
         '<label>الشهر<input type="month" name="month" value="' + escape(periodSelection.month) + '" max="' + currentMonth + '" required></label>' +
         '<button class="btn btn-gold btn-sm">عرض</button></form>';
     }
@@ -344,7 +347,16 @@
       return title(period.label) + '<nav class="parent-tabs finance-tabs" aria-label="أقسام المالية">' +
         finViews.map(([key, label]) =>
           '<button type="button" data-super-fin-view="' + key + '" aria-pressed="' + (state.financeView === key) + '"' +
-          (state.financeView === key ? ' class="on"' : '') + '>' + label + '</button>').join('') + '</nav>' + periodForm(false);
+          (state.financeView === key ? ' class="on"' : '') + '>' + label + '</button>').join('') + '</nav>' + monthChips() + periodForm(false);
+    }
+    // أزرار الشهور بالاسم: الانتقال بين الشهور بضغطة واحدة
+    function monthChips() {
+      const months = F.monthsBetween(F.START_MONTH, currentMonth).reverse();
+      const chip = (value, label, on) => '<button type="button" data-super-fin-month="' + value + '" aria-pressed="' + on + '"' + (on ? ' class="on"' : '') + '>' + escape(label) + '</button>';
+      const isAll = periodSelection.mode === 'all';
+      return '<div class="fin-chips" role="group" aria-label="اختيار الشهر">' +
+        months.map(month => chip(month, D.monthName(month), !isAll && periodSelection.mode === 'month' && periodSelection.month === month)).join('') +
+        chip('all', 'كل الشهور', isAll) + '</div>';
     }
     function periodMonths(period) {
       return F.monthsBetween(period.start.slice(0, 7), period.through.slice(0, 7)).filter(month => month >= F.START_MONTH);
@@ -466,6 +478,9 @@
       const extraRevenue = extras.filter(entry => entry.type !== 'funding').reduce((total, entry) => total + entry.amount, 0) / 100;
       const funding = extras.filter(entry => entry.type === 'funding').reduce((total, entry) => total + entry.amount, 0) / 100;
       const revenue = sum(current);
+      const partSum = test => extras.filter(test).reduce((total, entry) => total + entry.amount, 0) / 100;
+      const parts = [['قبل المنصة', partSum(e => e.type === 'subscription')], ['الزي', partSum(e => e.type === 'uniform')], ['أخرى', partSum(e => e.type === 'other')]];
+      const extraParts = parts.filter(([, value]) => value).map(([label, value]) => ' · ' + label + ' ' + money(value)).join('');
       const unregistered = items.filter(item => item.order?.status === 'available');
       const amountBySub = new Map(items.filter(item => item.subscription_id).map(item => [item.subscription_id, Number(item.amount)]));
       const soon = data.stats.items.filter(entry => entry.row && !entry.upcoming && entry.row.end_date >= now && entry.row.end_date <= D.offsetDay(now, 30));
@@ -473,7 +488,7 @@
       const seatLimit = data.settings?.offer_seats;
       const offerUsed = items.filter(item => item.is_offer).length;
       const tiles = [
-        ['إجمالي إيرادات التشغيل', money(revenue + extraRevenue), colors[0], 'اشتراكات المنصة ' + money(revenue) + ' · الزي وإيرادات أخرى ' + money(extraRevenue)],
+        ['إجمالي إيرادات التشغيل', money(revenue + extraRevenue), colors[0], 'اشتراكات المنصة ' + money(revenue) + extraParts],
         ['التمويل والدعم', money(funding), colors[2]],
         ['اشتراكات مدفوعة عبر المنصة', num(current.length), colors[2]],
         ['متوسط الاشتراك', money(current.length ? revenue / current.length : null), colors[3]],
@@ -838,6 +853,14 @@
         load(control.dataset.superTab);
       }
       if (control.hasAttribute('data-super-refresh')) load();
+      if (control.dataset.superFinMonth && state.tab === 'finance') {
+        const value = control.dataset.superFinMonth;
+        if (value === 'all') periodSelection.mode = 'all';
+        else { periodSelection.mode = 'month'; periodSelection.month = value; }
+        state.page = {};
+        load();
+        return;
+      }
       if (control.dataset.superFinView && state.tab === 'finance' && can('finance')) {
         state.financeView = control.dataset.superFinView;
         if (dialog.open) dialog.close();
