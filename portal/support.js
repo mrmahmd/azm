@@ -15,7 +15,7 @@
     account_suspend: 'إيقاف حساب', account_restore: 'إعادة فتح حساب',
     account_sessions: 'إنهاء الجلسات', account_unlock: 'رفع القفل',
     account_recovery_requested: 'طلب استعادة كلمة المرور',
-    salla: 'سلة', cash: 'كاش', card: 'بطاقة', available: 'متاح', claimed: 'مُستخدم', renewal: 'تجديد', new: 'جديد'
+    salla: 'سلة', cash: 'نقدًا', card: 'بطاقة', available: 'متاح', claimed: 'مُستخدم', renewal: 'تجديد', new: 'جديد'
   };
   const dateFormat = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh'
@@ -234,16 +234,16 @@
       const stat = (go, label, value, tone) => '<button class="support-stat' + (tone ? ' tone-' + tone : '') + '" type="button" data-go="' + go + '"><span>' + label + '</span><b>' + value + '</b></button>';
       const urgent = list.filter(it => it.level === 'high').length;
       body.innerHTML = (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
-        '<h3 class="sup-h">محتاج إجراء</h3><div class="support-stats">' +
-        stat('registration:pending', 'طلبات مستنية التفعيل', n(0), n(0) ? 'warn' : '') +
-        stat('registration:waiting', 'طلبات ولي الأمر ما سجّلش', n(1), n(1) ? 'info' : '') +
-        stat('uniforms:pending', 'طلبات زي مستنية التأكيد', n(4), n(4) ? 'warn' : '') +
+        '<h3 class="sup-h">يحتاج إلى إجراء</h3><div class="support-stats">' +
+        stat('registration:pending', 'طلبات بانتظار التفعيل', n(0), n(0) ? 'warn' : '') +
+        stat('registration:waiting', 'طلبات لم يسجّل بها وليّ الأمر', n(1), n(1) ? 'info' : '') +
+        stat('uniforms:pending', 'طلبات زي بانتظار التأكيد', n(4), n(4) ? 'warn' : '') +
         stat('parents:locked', 'حسابات مقفولة', locked, locked ? 'bad' : '') +
         stat('problems', 'المشاكل' + (urgent ? ' (' + urgent + ' عاجل)' : ''), list.length, urgent ? 'bad' : '') + '</div>' +
         '<h3 class="sup-h">الأكاديمية</h3><div class="support-stats">' +
         stat('parents:active', 'اللاعبون النشطون', n(2)) + stat('parents:active', 'الاشتراكات الجارية', n(3)) + '</div>' +
         '<div class="sup-section"><div class="sup-section-head"><h3 class="sup-h">أهم المشاكل</h3>' + (list.length > 5 ? button('كل المشاكل (' + list.length + ')', 'data-area="problems"') : '') + '</div>' +
-        (list.length ? issuesHtml(list, 5) : '<p class="support-empty">مفيش مشاكل دلوقتي 👌</p>') + '</div>' +
+        (list.length ? issuesHtml(list, 5) : '<p class="support-empty">لا توجد مشكلات حاليًا 👌</p>') + '</div>' +
         absencesHtml(absent) +
         '<div class="support-quick"><h3>إجراءات سريعة</h3><div class="support-actions">' +
         button('مراجعة طلبات التسجيل', 'data-support-requests', 'btn-gold') + button('إصدار رمز تفعيل', 'data-create-invite') +
@@ -260,12 +260,12 @@
         const text = 'السلام عليكم ' + (par.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم. حبّينا نطمّن على ' + first + '، لاحظنا غيابه عن حصة ' + dl(a.session.date) + (g ? ' (مجموعة ' + g + ')' : '') + '. نتمنى يكون بخير 🌟\nلو فيه عذر تقدر تكتبه من حسابك: https://azm.sorog.net/portal/';
         return '<article class="sup-absence"><div><b>' + escapeHtml(a.player.full_name) + '</b><span>' + escapeHtml((g ? g + ' · ' : '') + dl(a.session.date)) + '</span>' +
           (a.excuse ? '<small>عذر ولي الأمر: «' + escapeHtml(a.excuse) + '»</small>' : '') + '</div>' +
-          (a.excuse ? '<span class="st st-info">بعت عذر</span>' : waLinkBtn(mobileOf(par), text, 'اطمّن عليه') || '<span class="st st-off">مفيش جوال</span>') + '</article>';
-      }).join('') + '</div>' : '<p class="support-empty">مفيش غياب في آخر 3 أيام 👌</p>') + '</div>';
+          (a.excuse ? '<span class="st st-info">بعت عذر</span>' : waLinkBtn(mobileOf(par), text, 'اطمئن عليه') || '<span class="st st-off">لا يوجد جوال</span>') + '</article>';
+      }).join('') + '</div>' : '<p class="support-empty">لا يوجد غياب في آخر 3 أيام 👌</p>') + '</div>';
     }
 
     /* ---------- التسجيل: الطلب من إضافته لحد تفعيل ولي الأمر ---------- */
-    const stages = { waiting: ['مستني ولي الأمر يسجّل', 'st-warn'], pending: ['مستني التفعيل', 'st-info'], done: ['مفعّل', 'st-ok'], rejected: ['مرفوض', 'st-bad'] };
+    const stages = { waiting: ['بانتظار تسجيل وليّ الأمر', 'st-warn'], pending: ['بانتظار التفعيل', 'st-info'], done: ['مفعّل', 'st-ok'], rejected: ['مرفوض', 'st-bad'] };
     function stageOf(o) {
       if (o.status === 'available') return 'waiting';
       const s = o.request?.status;
@@ -286,11 +286,11 @@
       const count = key => orders.filter(o => o.stage === key).length;
       if (!current.filter) current.filter = current.preset || (count('pending') ? 'pending' : 'all');
       const chips = [['all', 'الكل', orders.length], ...Object.entries(stages).map(([k, [l]]) => [k, l, count(k)])];
-      mount(body, '<p class="support-note">الطلب بيضيفه المدرب بالمدة والمبلغ، وبعدين ولي الأمر يسجّل بيه، والدعم الفني يفعّل الحساب.</p>' +
+      mount(body, '<p class="support-note">يضيف المدرب الطلب بالمدة والمبلغ، ثم يسجّل به وليّ الأمر، ويفعّل الدعم الفني الحساب.</p>' +
         toolbar('رقم الطلب أو الجوال أو اسم ولي الأمر أو الابن', chips), () => {
         const list = orders.filter(o => (current.filter === 'all' || o.stage === current.filter) &&
           matches(current.q, [o.order_no, o.phone, o.request?.parent?.full_name, ...o.kids]));
-        if (!list.length) return '<p class="support-empty">مفيش طلبات بالبحث ده.</p>';
+        if (!list.length) return '<p class="support-empty">لا توجد طلبات مطابقة للبحث.</p>';
         return '<div class="sup-cards">' + list.slice(0, current.shown).map(o => {
           const [label, cls] = stages[o.stage], its = o.order_items || [], par = o.request?.parent;
           const total = its.reduce((s, i) => s + (Number(i.amount) || 0), 0);
@@ -310,9 +310,9 @@
     }
 
     /* ---------- الزي الرياضي: تأكيد طلبات أولياء الأمور، ورسالة التأكيد، ومالية الزي ---------- */
-    const uniStages = { pending: ['مستني التأكيد', 'st-warn'], confirmed: ['مؤكد · مستني التسليم', 'st-info'], delivered: ['اتسلّم', 'st-ok'], rejected: ['مرفوض', 'st-bad'] };
+    const uniStages = { pending: ['بانتظار التأكيد', 'st-warn'], confirmed: ['مؤكَّد · بانتظار التسليم', 'st-info'], delivered: ['سُلِّم', 'st-ok'], rejected: ['مرفوض', 'st-bad'] };
     const uniSizes = ['XXXS', 'XXS', 'XS', 'S', 'M'];
-    const uniReasons = ['رقم الطلب غير صحيح', 'الطلب غير مدفوع في سلة', 'الطلب ملغي في سلة', 'المقاس مختلف عن طلب سلة', 'الطلب مش لزي الأكاديمية'];
+    const uniReasons = ['رقم الطلب غير صحيح', 'الطلب غير مدفوع في سلة', 'الطلب ملغي في سلة', 'المقاس مختلف عن طلب سلة', 'الطلب ليس لزي الأكاديمية'];
     function uniKids(u) {
       // كل أبناء نفس ولي الأمر في نفس الطلب، علشان الرسالة تكون وحدة
       return (current.uniforms || []).filter(x => x.parent_id === u.parent_id && x.order_no === u.order_no && x.status === u.status);
@@ -344,14 +344,14 @@
       const sizes = uniSizes.map(sz => [sz, sold.filter(u => u.size === sz).length]);
       const notSent = rows.filter(u => u.status === 'confirmed' && !u.notified_at).length;
       const chips = [['all', 'الكل', rows.length], ...Object.entries(uniStages).map(([k, [l]]) => [k, l, count(k)])];
-      mount(body, '<p class="support-note">ولي الأمر بيشتري الزي من سلة ويكتب رقم الطلب والمقاس من حسابه. اتأكد من الطلب في سلة، وبعد التأكيد ابعت له الرسالة الجاهزة. المؤكد بيظهر عند المدرب علشان يسلّمه في الملعب.</p>' +
+      mount(body, '<p class="support-note">يشتري وليّ الأمر الزي من سلة ويكتب رقم الطلب والمقاس من حسابه. تحقّق من الطلب في سلة، وبعد التأكيد أرسل إليه الرسالة الجاهزة. ويظهر الطلب المؤكَّد لدى المدرب ليسلّمه في الملعب.</p>' +
         '<div class="support-stats uni-stats"><div class="support-stat static"><span>قطع مؤكدة</span><b>' + sold.length + '</b></div><div class="support-stat static"><span>إيراد الزي</span><b>' + format(revenue, 'amount') + '</b></div>' +
-        '<div class="support-stat static"><span>إيراد الشهر</span><b>' + format(monthRev, 'amount') + '</b></div><div class="support-stat static' + (notSent ? ' tone-warn' : '') + '"><span>تأكيد ما اتبعتش</span><b>' + notSent + '</b></div></div>' +
+        '<div class="support-stat static"><span>إيراد الشهر</span><b>' + format(monthRev, 'amount') + '</b></div><div class="support-stat static' + (notSent ? ' tone-warn' : '') + '"><span>تأكيد لم يُرسل</span><b>' + notSent + '</b></div></div>' +
         '<div class="uni-sizes" aria-label="المقاسات المؤكدة">' + sizes.map(([sz, n]) => '<span><b dir="ltr">' + sz + '</b><em>' + n + '</em></span>').join('') + '</div>' +
         toolbar('رقم الطلب أو الجوال أو اسم ولي الأمر أو الابن', chips), () => {
         const list = rows.filter(u => (current.filter === 'all' || u.status === current.filter) &&
           matches(current.q, [u.order_no, u.parent?.full_name, u.parent?.phone, u.parent?.username, u.player?.full_name, u.size]));
-        if (!list.length) return '<p class="support-empty">مفيش طلبات زي هنا.</p>';
+        if (!list.length) return '<p class="support-empty">لا توجد طلبات زي هنا.</p>';
         return '<div class="sup-cards">' + list.slice(0, current.shown).map(u => {
           const [label, cls] = uniStages[u.status] || ['—', 'st-off'], par = u.parent || {}, mobile = mobileOf(par);
           let actions = '';
@@ -362,8 +362,8 @@
           if (viewAs && par.id) actions += button('لوحة ولي الأمر', 'data-view-as="' + par.id + '"');
           return '<article class="sup-card uni-card"><div class="sup-card-head"><b class="sup-order" dir="ltr">' + escapeHtml(u.order_no) + '</b><span class="uni-size" dir="ltr">' + escapeHtml(u.size) + '</span>' + badge(label, cls) + '</div>' +
             '<p class="sup-meta"><b>' + escapeHtml(u.player?.full_name || '—') + '</b> · ولي الأمر ' + escapeHtml(par.full_name || '—') + ' · <bdi dir="ltr">' + escapeHtml(par.phone || par.username || '—') + '</bdi></p>' +
-            '<p class="sup-meta">طلب ' + dayOf(u.created_at) + ' · ' + format(u.amount, 'amount') + (u.confirmed_at ? ' · اتأكد ' + dayOf(u.confirmed_at) : '') + (u.delivered_at ? ' · اتسلّم ' + dayOf(u.delivered_at) : '') + '</p>' +
-            (u.status === 'confirmed' || u.status === 'delivered' ? '<p class="sup-meta ' + (u.notified_at ? 'ok' : 'bad') + '">' + (u.notified_at ? '✓ رسالة التأكيد اتبعتت ' + dayOf(u.notified_at) : '✗ رسالة التأكيد لسه ما اتبعتتش') + '</p>' : '') +
+            '<p class="sup-meta">طلب ' + dayOf(u.created_at) + ' · ' + format(u.amount, 'amount') + (u.confirmed_at ? ' · تأكّد في ' + dayOf(u.confirmed_at) : '') + (u.delivered_at ? ' · سُلِّم في ' + dayOf(u.delivered_at) : '') + '</p>' +
+            (u.status === 'confirmed' || u.status === 'delivered' ? '<p class="sup-meta ' + (u.notified_at ? 'ok' : 'bad') + '">' + (u.notified_at ? '✓ أُرسلت رسالة التأكيد ' + dayOf(u.notified_at) : '✗ لم تُرسل رسالة التأكيد بعد') + '</p>' : '') +
             (u.status === 'rejected' && u.reject_reason ? '<p class="sup-meta bad">سبب الرفض: ' + escapeHtml(u.reject_reason) + '</p>' : '') +
             (actions ? '<div class="support-actions">' + actions + '</div>' : '') + '</article>';
         }).join('') + '</div>' + more(list.length);
@@ -375,8 +375,8 @@
       showDialog('تأكيد طلب الزي', '<form class="support-form" data-command="uni_confirm" data-target="' + u.id + '">' +
         '<dl class="support-details"><div><dt>رقم الطلب</dt><dd dir="ltr">' + escapeHtml(u.order_no) + '</dd></div><div><dt>اللاعب</dt><dd>' + escapeHtml(u.player?.full_name || '') + '</dd></div>' +
         '<div><dt>المقاس</dt><dd dir="ltr">' + escapeHtml(u.size) + '</dd></div><div><dt>ولي الأمر</dt><dd>' + escapeHtml(u.parent?.full_name || '') + ' · <bdi dir="ltr">' + escapeHtml(u.parent?.phone || u.parent?.username || '') + '</bdi></dd></div></dl>' +
-        (others.length ? '<label class="uni-also"><input type="checkbox" name="all" checked> أكّد كمان ' + escapeHtml(others.map(x => x.player?.full_name + ' (' + x.size + ')').join('، ')) + ' بنفس الطلب</label>' : '') +
-        '<p class="support-note">افتح الطلب في لوحة سلة واتأكد إنه مدفوع وإنه لزي الأكاديمية وبنفس المقاس.</p><p role="alert" class="form-error"></p><button class="btn btn-gold">تأكيد الطلب</button></form>');
+        (others.length ? '<label class="uni-also"><input type="checkbox" name="all" checked> أكّد أيضًا ' + escapeHtml(others.map(x => x.player?.full_name + ' (' + x.size + ')').join('، ')) + ' بالطلب نفسه</label>' : '') +
+        '<p class="support-note">افتح الطلب في لوحة سلة وتحقّق من أنه مدفوع وأنه لزي الأكاديمية وبالمقاس نفسه.</p><p role="alert" class="form-error"></p><button class="btn btn-gold">تأكيد الطلب</button></form>');
     }
     function uniRejectDialog(u) {
       showDialog('رفض طلب الزي', '<form class="support-form" data-command="uni_reject" data-target="' + u.id + '"><p>طلب <b dir="ltr">' + escapeHtml(u.order_no) + '</b> · ' + escapeHtml(u.player?.full_name || '') + '</p>' +
@@ -385,15 +385,15 @@
         '<p role="alert" class="form-error"></p><button class="btn btn-danger">رفض الطلب</button></form>');
     }
     function uniSendDialog(u, text, mobile, title) {
-      showDialog(title, '<div class="support-form"><p>ابعت لولي الأمر الرسالة الجاهزة:</p><div class="wa-preview">' + escapeHtml(text) + '</div>' +
-        (mobile ? '<a class="btn btn-wa" target="_blank" rel="noopener" data-uni-sent="' + (title.includes('تأكيد') ? u.id : '') + '" href="' + escapeHtml(wa(mobile, text)) + '">إرسال عبر واتساب</a>' : '<p class="form-error">مفيش جوال صحيح لولي الأمر.</p>') +
+      showDialog(title, '<div class="support-form"><p>أرسل إلى وليّ الأمر الرسالة الجاهزة:</p><div class="wa-preview">' + escapeHtml(text) + '</div>' +
+        (mobile ? '<a class="btn btn-wa" target="_blank" rel="noopener" data-uni-sent="' + (title.includes('تأكيد') ? u.id : '') + '" href="' + escapeHtml(wa(mobile, text)) + '">إرسال عبر واتساب</a>' : '<p class="form-error">لا يوجد جوال صحيح لوليّ الأمر.</p>') +
         '<button type="button" class="btn btn-ghost" data-dialog-close>تم</button></div>');
     }
 
     /* ---------- أولياء الأمور: كل ولي أمر وأبناؤه واشتراكاتهم في كارت واحد ---------- */
     function kidState(k) {
       const today = todayRiyadh(), subs = (k.subscriptions || []).slice().sort((a, b) => a.end_date.localeCompare(b.end_date));
-      if (k.status === 'pending') return ['مستني المدرب', 'st-warn'];
+      if (k.status === 'pending') return ['بانتظار المدرب', 'st-warn'];
       if (k.status === 'archived') return ['مؤرشف', 'st-off'];
       const cur = subs.find(s => s.start_date <= today && s.end_date >= today), next = subs.find(s => s.start_date > today), last = subs[subs.length - 1];
       if (cur) { const left = Math.round((new Date(cur.end_date) - new Date(today)) / DAY); return [left <= 7 ? 'باقي ' + left + ' يوم' : 'نشط', left <= 7 ? 'st-warn' : 'st-ok']; }
@@ -417,7 +417,7 @@
         .map(([k, l]) => [k, l, rows.filter(test[k]).length]);
       mount(body, toolbar('اسم ولي الأمر أو الجوال أو اسم الابن', chips), () => {
         const list = rows.filter(p => test[current.filter](p) && matches(current.q, [p.full_name, p.username, p.phone, ...(p.players || []).map(k => k.full_name)]));
-        if (!list.length) return '<p class="support-empty">مفيش أولياء أمور بالبحث ده.</p>';
+        if (!list.length) return '<p class="support-empty">لا يوجد أولياء أمور مطابقون للبحث.</p>';
         return '<div class="sup-cards">' + list.slice(0, current.shown).map(p => {
           const [label, cls] = accountState[p.status] || ['—', 'st-off'], mobile = mobileOf(p), kids = p.players || [];
           return '<article class="sup-card"><div class="sup-card-head"><span class="avatar">' + escapeHtml((p.full_name || '؟').charAt(0)) + '</span>' +
@@ -425,7 +425,7 @@
             (isLocked(p) ? badge('مقفول', 'st-bad') : '') + '</div>' +
             (kids.length ? '<ul class="sup-kids">' + kids.map(k => { const [kl, kc] = kidState(k);
               return '<li><b>' + escapeHtml(k.full_name) + '</b><span>' + escapeHtml(groupName.get(k.group_id) || 'بدون مجموعة') + '</span>' + badge(kl, kc) + '</li>'; }).join('') + '</ul>'
-              : '<p class="sup-meta">ما أضافش أبناء لسه.</p>') +
+              : '<p class="sup-meta">لم يُضف أبناء بعد.</p>') +
             '<p class="sup-meta">' + (p.last_login_at ? 'آخر دخول: ' + dayOf(p.last_login_at) + ' · ' : '') + 'الحساب من ' + dayOf(p.created_at) + '</p>' +
             '<div class="support-actions">' + (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') +
             waLinkBtn(mobile, 'أهلًا ' + (p.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم.') + button('إجراءات الحساب', 'data-profile="' + p.id + '"') + '</div></article>';
@@ -446,19 +446,19 @@
       const rows = people.data;
       current.rows = rows;
       current.codes = codes.data || [];
-      const roles = [['coach', 'المدربين'], ['super_admin', 'المشرفين'], ['support', 'الدعم الفني']];
+      const roles = [['coach', 'المدربون'], ['super_admin', 'المشرفون'], ['support', 'الدعم الفني']];
       if (!current.filter) current.filter = 'all';
       const chips = [['all', 'الكل', rows.length], ...roles.map(([k, l]) => [k, l, rows.filter(p => p.role === k).length]), ['codes', 'رموز التفعيل', current.codes.length]];
       mount(body, toolbar('الاسم أو اسم المستخدم', chips), () => {
         const codeList = current.codes.filter(c => matches(current.q, [c.label]));
         // صفوف بعرض الصفحة: الاسم، التفاصيل، الحالة، الأزرار في سطر واحد بدل كروت متفرقة
         const row = (who, info, tags, actions) => '<div class="sup-row">' + who + '<div class="sup-info">' + info + '</div><div class="sup-tags">' + tags + '</div><div class="support-actions">' + actions + '</div></div>';
-        const codesHtml = '<section class="sup-section"><div class="sup-section-head"><h3 class="sup-h">رموز تفعيل ما اتستخدمتش <span class="muted">(' + codeList.length + ')</span></h3>' + button('+ إصدار رمز تفعيل', 'data-create-invite', 'btn-gold') + '</div>' +
+        const codesHtml = '<section class="sup-section"><div class="sup-section-head"><h3 class="sup-h">رموز تفعيل لم تُستخدم <span class="muted">(' + codeList.length + ')</span></h3>' + button('+ إصدار رمز تفعيل', 'data-create-invite', 'btn-gold') + '</div>' +
           (codeList.length ? '<div class="sup-rows">' + codeList.map(c => { const [l, cls] = inviteState(c);
             return row('<div class="sup-who"><b>' + escapeHtml(c.label) + '</b><span>' + escapeHtml(labels[c.role] || c.role) + '</span></div>',
               'ينتهي ' + dayOf(c.expires_at) + (c.sections && c.sections.length ? '<br>الأقسام: ' + escapeHtml(format(c.sections)) : ''), badge(l, cls),
               c.role !== 'support' ? button('استبدال الرمز', 'data-code="' + c.id + ':replace"') + button('إلغاء', 'data-code="' + c.id + ':revoke"', 'btn-danger') : '');
-          }).join('') + '</div>' : '<p class="support-empty">مفيش رموز مفتوحة.</p>') + '</section>';
+          }).join('') + '</div>' : '<p class="support-empty">لا توجد رموز مفتوحة.</p>') + '</section>';
         if (current.filter === 'codes') return codesHtml;
         const shownRoles = roles.filter(([k]) => current.filter === 'all' || current.filter === k);
         return shownRoles.map(([key, title]) => {
@@ -467,14 +467,14 @@
           return '<section class="sup-section"><h3 class="sup-h">' + title + ' <span class="muted">(' + list.length + ')</span></h3><div class="sup-rows">' + list.map(p => {
             const [label, cls] = accountState[p.status] || ['—', 'st-off'];
             const coached = (groups.data || []).filter(g => g.coach_id === p.id).map(g => g.name).join('، ');
-            const info = key === 'coach' ? 'المجموعات: ' + escapeHtml(coached || 'مفيش')
-              : key === 'super_admin' ? 'الأقسام: ' + escapeHtml((perms.data || []).filter(x => x.user_id === p.id).map(x => labels[x.section] || x.section).join('، ') || 'مفيش')
+            const info = key === 'coach' ? 'المجموعات: ' + escapeHtml(coached || 'لا يوجد')
+              : key === 'super_admin' ? 'الأقسام: ' + escapeHtml((perms.data || []).filter(x => x.user_id === p.id).map(x => labels[x.section] || x.section).join('، ') || 'لا يوجد')
               : p.id === profile.id ? 'حسابك' : '';
             return row('<span class="avatar">' + escapeHtml((p.full_name || '؟').charAt(0)) + '</span><div class="sup-who"><b>' + escapeHtml(p.full_name || '—') + '</b><bdi dir="ltr">' + escapeHtml(p.username) + '</bdi></div>',
               info + (p.last_login_at ? '<br>آخر دخول: ' + dayOf(p.last_login_at) : ''), badge(label, cls) + (isLocked(p) ? badge('مقفول', 'st-bad') : ''),
               p.role === 'support' ? '' : (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') + button('إجراءات الحساب', 'data-profile="' + p.id + '"'));
           }).join('') + '</div></section>';
-        }).join('') + (current.filter === 'all' ? codesHtml : '') || '<p class="support-empty">مفيش نتائج.</p>';
+        }).join('') + (current.filter === 'all' ? codesHtml : '') || '<p class="support-empty">لا توجد نتائج.</p>';
       });
     }
     const viewFns = { overview, registration, uniforms, parents, staff: staffView };
@@ -520,7 +520,7 @@
       const [, , , columns] = areas[current.area];
       const keys = Object.keys(columns).slice(0, 4);
       if (!current.rows.length) {
-        body.innerHTML = '<p class="support-empty">ما فيه سجلات مطابقة.</p>';
+        body.innerHTML = '<p class="support-empty">لا توجد سجلات مطابقة.</p>';
         return;
       }
       body.innerHTML = '<div class="support-table"><table><thead><tr>' +
@@ -576,10 +576,10 @@
       // الجداول الخام: تختار الجدول من القائمة بدل 21 زرار في الجنب
       body.insertAdjacentHTML('beforebegin', '<form class="support-search records-pick"><label for="records-table">الجدول</label><div><select id="records-table" data-records-pick>' +
         navigation.map(([label, items]) => '<optgroup label="' + label + '">' + items.map(key => '<option value="' + key + '"' + (key === area ? ' selected' : '') + '>' + areas[key][0] + '</option>').join('') + '</optgroup>').join('') +
-        '</select></div><p class="support-note">بيانات المنصة زي ما هي في قاعدة البيانات، للمراجعة والتدقيق. الشغل اليومي في الأقسام اللي فوق.</p></form>');
+        '</select></div><p class="support-note">بيانات المنصة كما هي في قاعدة البيانات، للمراجعة والتدقيق. أما العمل اليومي ففي الأقسام أعلاه.</p></form>');
       if (area === 'salla_orders') {
-        body.insertAdjacentHTML('beforebegin', '<p class="support-note salla-note">الطلبات بيضيفها المدرب من لوحته بالمدة والمبلغ لكل ابن. هنا تتابع تسجيل أولياء الأمور وتبعت لهم رسالة التسجيل. ولو محتاج تضيف طلب بنفسك:' +
-          ' <button type="button" class="btn btn-ghost btn-sm" data-open-coach="new">افتح «المشتركين الجدد»</button></p>');
+        body.insertAdjacentHTML('beforebegin', '<p class="support-note salla-note">يضيف المدرب الطلبات من لوحته بالمدة والمبلغ لكل ابن. وهنا تتابع تسجيل أولياء الأمور وترسل إليهم رسالة التسجيل. وإن احتجت إلى إضافة طلب بنفسك:' +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-open-coach="new">افتح «المشتركون الجدد»</button></p>');
       }
       if (searchKey) {
         const fields = area === 'profiles'
@@ -716,9 +716,9 @@
 
       // أرقام طلبات جرّبها أولياء أمور وما لقوها
       for (const m of misses) {
-        add('high', 'ولي أمر حاول يسجّل برقم طلب مش موجود: ' + m.order_no,
-          'اتجرّب ' + (m.tries === 1 ? 'مرة' : m.tries === 2 ? 'مرتين' : m.tries + ' مرات') + '، آخرها ' + ago(m.last_at) + '. لو الطلب مدفوع في سلة، ضيفه بالمدة والمبلغ وولي الأمر يكمّل على طول.',
-          [coach ? { label: 'إضافته من «المشتركين الجدد»', run: () => coach('new'), primary: true } : null, { label: 'تجاهل', run: () => dismissMiss(m.order_no) }]);
+        add('high', 'وليّ أمر حاول التسجيل برقم طلب غير موجود: ' + m.order_no,
+          'جُرّب ' + (m.tries === 1 ? 'مرة' : m.tries === 2 ? 'مرتين' : m.tries + ' مرات') + '، آخرها ' + ago(m.last_at) + '. إن كان الطلب مدفوعًا في سلة، فأضفه بالمدة والمبلغ ليكمل وليّ الأمر مباشرة.',
+          [coach ? { label: 'إضافته من «المشتركون الجدد»', run: () => coach('new'), primary: true } : null, { label: 'تجاهل', run: () => dismissMiss(m.order_no) }]);
       }
       // طلبات تسجيل مستنية التفعيل
       const pendingReqs = reqs.filter(r => r.status === 'pending');
@@ -726,15 +726,15 @@
       for (const r of pendingReqs) {
         const late = Date.now() - new Date(r.created_at).getTime() >= DAY;
         const p = parents.find(x => x.id === r.parent_id) || {};
-        add(late ? 'high' : 'mid', (late ? 'طلب تسجيل مستني التفعيل ' + ago(r.created_at) : 'طلب تسجيل جديد مستني التفعيل') + (p.full_name ? ': ' + p.full_name : ''),
-          'ولي الأمر مستني. افتح «مراجعة الطلبات» وفعّل الحساب أو ارفضه بسبب.',
+        add(late ? 'high' : 'mid', (late ? 'طلب تسجيل بانتظار التفعيل ' + ago(r.created_at) : 'طلب تسجيل جديد بانتظار التفعيل') + (p.full_name ? ': ' + p.full_name : ''),
+          'وليّ الأمر ينتظر. افتح «مراجعة الطلبات» وفعّل الحساب أو ارفضه مع ذكر السبب.',
           [{ label: 'مراجعة الطلبات', run: () => requests(), primary: true }, p.id && viewAs ? { label: 'فتح لوحته', run: () => viewAs(p.id) } : null]);
       }
       // حساب اتعمل وما كمّل طلب التسجيل
       for (const p of parents) {
         if (reqs.some(r => r.parent_id === p.id)) continue;
         add('mid', (p.full_name || p.username) + ' عمل حساب وما أرسل طلب التسجيل',
-          'الحساب اتعمل ' + ago(p.created_at) + '. غالبًا وقف عند خطوة البيانات أو رقم الطلب.',
+          'أُنشئ الحساب ' + ago(p.created_at) + '. غالبًا توقّف عند خطوة البيانات أو رقم الطلب.',
           [waAction(p, 'أهلًا ' + (p.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم. لاحظنا إن تسجيلك ما اكتمل.\nادخل حسابك برقم جوالك وكمّل طلب تسجيل ابنك: ' + signupUrl.replace('#signup', '') + '\nولو واجهتك مشكلة رد علينا هنا.'),
            viewAs ? { label: 'فتح لوحته', run: () => viewAs(p.id) } : null]);
       }
@@ -745,15 +745,15 @@
         const ok = (pl.request_players || []).map(x => x.registration_requests).filter(x => x && x.status === 'approved');
         const at = ok.map(x => x.reviewed_at).filter(Boolean).sort().pop();
         if (!at || Date.now() - new Date(at).getTime() < 2 * DAY) continue;
-        add('mid', pl.full_name + ' مستني تحديد الاشتراك ' + ago(at),
-          'الحساب اتفعّل والمدرب ما حدد المجموعة ومدة الاشتراك. حددها إنت أو كلّم المدرب.',
+        add('mid', pl.full_name + ' بانتظار تحديد الاشتراك ' + ago(at),
+          'فُعّل الحساب ولم يحدّد المدرب المجموعة ومدة الاشتراك. حدّدها بنفسك أو تواصل مع المدرب.',
           [newPlayers ? { label: 'تحديد الاشتراك', run: () => newPlayers(), primary: true } : null, g.id && viewAs ? { label: 'لوحة ولي الأمر', run: () => viewAs(g.id) } : null]);
       }
       // أرقام سلة اتضافت ومحدش سجّل بها
       for (const o of orders) {
         if (Date.now() - new Date(o.created_at).getTime() < 2 * DAY) continue;
-        add('low', 'طلب ' + o.order_no + ' اتضاف ' + ago(o.created_at) + ' وولي الأمر لسه ما سجّلش',
-          o.phone ? 'ابعت رسالة التسجيل تاني لجوال ولي الأمر ' + o.phone + '.' : 'مفيش جوال مسجّل مع الطلب.',
+        add('low', 'طلب ' + o.order_no + ' أُضيف ' + ago(o.created_at) + ' ولم يسجّل وليّ الأمر بعد',
+          o.phone ? 'أعد إرسال رسالة التسجيل إلى جوال وليّ الأمر ' + o.phone + '.' : 'لا يوجد جوال مسجّل مع الطلب.',
           [o.phone ? { label: 'إعادة إرسال رسالة التسجيل', href: welcomeLink(o.order_no, o.phone, (o.order_items || []).length ? o.order_items : 1), wa: true } : null]);
       }
       // اشتراكات قربت تخلص أو خلصت
@@ -768,7 +768,7 @@
         const g = pl.parent || {};
         const text = 'أهلًا ' + (g.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم.\n' + (left < 0 ? 'اشتراك ' + pl.full_name + ' انتهى يوم ' + s.end_date + '.' : 'اشتراك ' + pl.full_name + ' بينتهي يوم ' + s.end_date + '.') +
           '\nتقدر تجدّد من متجر سرج (سلة): ' + (window.AZM_CONFIG && window.AZM_CONFIG.sallaUrl || '') + '\nوبعد الدفع ابعت لنا رقم الطلب.';
-        add(left < 0 ? 'high' : 'mid', (left < 0 ? 'اشتراك ' + pl.full_name + ' خلص من ' + (-left) + ' يوم' : left === 0 ? 'اشتراك ' + pl.full_name + ' بيخلص النهارده' : 'اشتراك ' + pl.full_name + ' بيخلص بعد ' + left + ' يوم'),
+        add(left < 0 ? 'high' : 'mid', (left < 0 ? 'اشتراك ' + pl.full_name + ' انتهى منذ ' + (-left) + ' يوم' : left === 0 ? 'اشتراك ' + pl.full_name + ' ينتهي اليوم' : 'اشتراك ' + pl.full_name + ' ينتهي بعد ' + left + ' يوم'),
           'آخر اشتراك ينتهي ' + s.end_date + '. ذكّر ولي الأمر بالتجديد.',
           [waAction(g, text), g.id && viewAs ? { label: 'فتح لوحته', run: () => viewAs(g.id) } : null]);
       }
@@ -776,8 +776,8 @@
       for (const p of locked) {
         if (p.role === 'support') continue;
         const isLocked = p.locked_until && new Date(p.locked_until) > new Date();
-        add(isLocked ? 'high' : 'low', (p.full_name || p.username) + (isLocked ? ' حسابه مقفول' : ' عنده ' + p.failed_logins + ' محاولات دخول غلط'),
-          'غالبًا ناسي كلمة المرور. ارفع القفل، أو ابعت له رابط استعادة بعد ما تتأكد إنه صاحب الحساب.',
+        add(isLocked ? 'high' : 'low', (p.full_name || p.username) + (isLocked ? ' حسابه مقفل' : ' لديه ' + p.failed_logins + ' محاولات دخول خاطئة'),
+          'غالبًا نسي كلمة المرور. ارفع القفل، أو أرسل إليه رابط الاستعادة بعد التحقق من أنه صاحب الحساب.',
           [{ label: 'رفع القفل', run: () => accountConfirmation(p, 'unlock'), primary: true }, { label: 'رابط استعادة', run: () => accountConfirmation(p, 'recovery') }]);
       }
       // رموز تفعيل الطاقم
@@ -785,15 +785,15 @@
         if (!['coach', 'super_admin'].includes(c.role)) continue;
         const left = (new Date(c.expires_at) - Date.now()) / DAY;
         if (left > 2) continue;
-        add(left < 0 ? 'mid' : 'low', 'رمز تفعيل ' + c.label + ' (' + labels[c.role] + ') ' + (left < 0 ? 'خلص وما اتستخدمش' : 'بيخلص قريب وما اتستخدمش'),
-          'لو صاحبه لسه محتاج يفعّل حسابه، استبدله برمز جديد بنفس الصلاحيات وابعته له.',
+        add(left < 0 ? 'mid' : 'low', 'رمز تفعيل ' + c.label + ' (' + labels[c.role] + ') ' + (left < 0 ? 'انتهى ولم يُستخدم' : 'ينتهي قريبًا ولم يُستخدم'),
+          'إن كان صاحبه ما زال يحتاج إلى تفعيل حسابه، فاستبدله برمز جديد بالصلاحيات نفسها وأرسله إليه.',
           [{ label: 'استبدال الرمز', run: () => inviteConfirmation(c, 'replace'), primary: true }]);
       }
       // مجموعات ناقصة
       for (const g of groups) {
         if (g.coach_id && (g.group_slots || []).length) continue;
-        add('mid', 'مجموعة ' + g.name + (g.coach_id ? ' مالهاش مواعيد' : ' مالهاش مدرب'),
-          g.coach_id ? 'أولياء الأمور مش هيشوفوا مواعيد الحصص.' : 'المدرب مش هيلاقي لاعبيها في «المشتركين الجدد».',
+        add('mid', 'مجموعة ' + g.name + (g.coach_id ? ' ليس لها مواعيد' : ' ليس لها مدرب'),
+          g.coach_id ? 'لن يرى أولياء الأمور مواعيد الحصص.' : 'لن يجد المدرب لاعبيها في «المشتركون الجدد».',
           [{ label: 'ظبّط المجموعة', run: () => go('pricing'), primary: true }]);
       }
       const order = { high: 0, mid: 1, low: 2 };
@@ -822,11 +822,11 @@
       setProblemCount(list.length, pending);
       body.innerHTML = (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
         (list.length ? '<p class="support-note">' + list.length + (list.length === 1 ? ' مشكلة' : ' مشاكل') + '. كل مشكلة جنبها الحل، ولما تتحل تختفي بعد «تحديث».</p>' + issuesHtml(list)
-          : '<p class="support-empty">مفيش مشاكل دلوقتي 👌</p>');
+          : '<p class="support-empty">لا توجد مشكلات حاليًا 👌</p>');
     }
     async function dismissMiss(order) {
       const { error } = await sb.from('salla_order_misses').delete().eq('order_no', order);
-      toast(error ? 'تعذّر التجاهل' : 'اتشال من القائمة');
+      toast(error ? 'تعذّر التجاهل' : 'أُزيل من القائمة');
       load();
     }
 
@@ -845,7 +845,7 @@
       const dayOptions = [6, 0, 1, 2, 3, 4, 5].map(d => '<option value="' + d + '">' + weekdays[d] + '</option>').join('');
       body.innerHTML =
         '<form class="support-form price-form" data-command="prices"><h3>الأسعار</h3>' +
-        '<p class="support-note">تُستخدم في حساب الدفعات والتقارير المالية. أسعار الصفحة الرئيسية للموقع مكتوبة في التصميم ومش بتتغير من هنا.</p><div class="price-grid">' +
+        '<p class="support-note">تُستخدم في حساب الدفعات والتقارير المالية. أما أسعار الصفحة الرئيسية للموقع فمكتوبة في التصميم ولا تتغيّر من هنا.</p><div class="price-grid">' +
         '<label>الاشتراك الشهري (ريال)<input name="price" type="number" min="1" max="10000" step="1" required value="' + escapeHtml(value('price')) + '"></label>' +
         '<label>عرض التأسيس (ريال)<input name="offer_price" type="number" min="1" max="10000" step="1" required value="' + escapeHtml(value('offer_price')) + '"></label>' +
         '<label>مقاعد العرض<input name="offer_seats" type="number" min="0" max="1000" step="1" required value="' + escapeHtml(value('offer_seats')) + '"></label></div>' +
@@ -855,7 +855,7 @@
           const slots = (g.group_slots || []).slice().sort((a, b) => (a.weekday + 1) % 7 - (b.weekday + 1) % 7 || (a.start_time < b.start_time ? -1 : 1));
           return '<section class="group-box' + (g.is_active ? '' : ' inactive') + '"><header><h4>' + escapeHtml(g.name) + (g.is_active ? '' : ' <span class="st st-off">متوقفة</span>') + '</h4></header>' +
             '<form class="support-form inline-form" data-command="group_coach" data-target="' + g.id + '"><label>المدرب<select name="coach">' + coachOptions(g.coach_id) + '</select></label><button class="btn btn-ghost btn-sm">حفظ المدرب</button><p role="alert" class="form-error"></p></form>' +
-            '<ul class="slot-list">' + (slots.length ? slots.map(s => '<li><span>' + weekdays[s.weekday] + ' · <bdi dir="ltr">' + t(s.start_time) + ' – ' + t(s.end_time) + '</bdi></span><button type="button" class="btn btn-danger btn-sm" data-slot-delete="' + s.id + '">حذف</button></li>').join('') : '<li class="muted">مفيش مواعيد</li>') + '</ul>' +
+            '<ul class="slot-list">' + (slots.length ? slots.map(s => '<li><span>' + weekdays[s.weekday] + ' · <bdi dir="ltr">' + t(s.start_time) + ' – ' + t(s.end_time) + '</bdi></span><button type="button" class="btn btn-danger btn-sm" data-slot-delete="' + s.id + '">حذف</button></li>').join('') : '<li class="muted">لا توجد مواعيد</li>') + '</ul>' +
             '<form class="support-form inline-form" data-command="slot_add" data-target="' + g.id + '"><label>اليوم<select name="day">' + dayOptions + '</select></label>' +
             '<label>من<input name="from" type="time" required value="19:00"></label><label>إلى<input name="to" type="time" required value="20:30"></label>' +
             '<button class="btn btn-ghost btn-sm">إضافة موعد</button><p role="alert" class="form-error"></p></form></section>';
@@ -920,7 +920,7 @@
       if (button.dataset.uniReject) { const u = uniFind(button.dataset.uniReject); if (u) uniRejectDialog(u); return; }
       if (button.dataset.uniReason) { const ta = dialog.querySelector('#uni-reason'); ta.value = button.dataset.uniReason; ta.focus(); return; }
       if (button.dataset.uniReopen) {
-        if (!window.confirm('ترجّع الطلب للمراجعة؟ هيختفي من عند المدرب لحد ما يتأكد تاني.')) return;
+        if (!window.confirm('هل تريد إعادة الطلب إلى المراجعة؟ سيختفي من لوحة المدرب حتى يُؤكَّد مجددًا.')) return;
         sb.rpc('support_uniform', { p_id: button.dataset.uniReopen, p_action: 'reopen' }).then(({ error }) => { toast(error ? 'تعذّر التنفيذ' : 'رجع للمراجعة'); load(); });
         return;
       }
@@ -951,8 +951,8 @@
         return;
       }
       if (button.dataset.slotDelete) {
-        if (!window.confirm('تحذف الموعد ده؟ أولياء أمور المجموعة مش هيشوفوه في مواعيدهم.')) return;
-        sb.from('group_slots').delete().eq('id', button.dataset.slotDelete).then(({ error }) => { toast(error ? 'تعذّر حذف الموعد' : 'اتحذف الموعد'); load(); });
+        if (!window.confirm('هل تريد حذف هذا الموعد؟ لن يراه أولياء أمور المجموعة في مواعيدهم.')) return;
+        sb.from('group_slots').delete().eq('id', button.dataset.slotDelete).then(({ error }) => { toast(error ? 'تعذّر حذف الموعد' : 'حُذف الموعد'); load(); });
         return;
       }
       if (button.dataset.paste) {
@@ -1028,10 +1028,10 @@
         }
         if (action === 'slot_add') {
           const from = input.get('from'), to = input.get('to');
-          if (!from || !to || to <= from) { alert.textContent = 'وقت النهاية لازم يكون بعد البداية.'; return; }
+          if (!from || !to || to <= from) { alert.textContent = 'يجب أن يكون وقت النهاية بعد البداية.'; return; }
           response = await sb.from('group_slots').insert({ group_id: id, weekday: Number(input.get('day')), start_time: from, end_time: to });
           if (response.error) { alert.textContent = 'تعذّر إضافة الموعد.'; return; }
-          toast('اتضاف الموعد');
+          toast('أُضيف الموعد');
           load();
           return;
         }
@@ -1040,7 +1040,7 @@
           if (name.length < 2) { alert.textContent = 'اكتب اسم المجموعة.'; return; }
           response = await sb.from('groups').insert({ name, coach_id: input.get('coach') || null });
           if (response.error) { alert.textContent = 'تعذّر إضافة المجموعة.'; return; }
-          toast('اتضافت المجموعة');
+          toast('أُضيفت المجموعة');
           load();
           return;
         }
@@ -1050,19 +1050,19 @@
           const targets = action === 'uni_confirm' && input.get('all') ? uniKids(u) : [u];
           for (const t of targets) {
             response = await sb.rpc('support_uniform', { p_id: t.id, p_action: action === 'uni_confirm' ? 'confirm' : 'reject', p_reason: reason || null });
-            if (response.error) { alert.textContent = 'تعذّر التنفيذ. حدّث القائمة وحاول تاني.'; return; }
+            if (response.error) { alert.textContent = 'تعذّر التنفيذ. حدّث القائمة وحاول مجددًا.'; return; }
             t.status = action === 'uni_confirm' ? 'confirmed' : 'rejected'; t.reject_reason = reason || null;
           }
           reloadOnClose = true;
           const mobile = mobileOf(u.parent || {});
-          if (action === 'uni_confirm') uniSendDialog(u, uniConfirmText(u), mobile, 'تم التأكيد ✓ ابعت رسالة التأكيد');
-          else uniSendDialog(u, uniRejectText(u), mobile, 'تم الرفض · ابعت السبب لولي الأمر');
-          toast(action === 'uni_confirm' ? 'اتأكد طلب الزي' : 'اترفض طلب الزي');
+          if (action === 'uni_confirm') uniSendDialog(u, uniConfirmText(u), mobile, 'تم التأكيد ✓ أرسل رسالة التأكيد');
+          else uniSendDialog(u, uniRejectText(u), mobile, 'تم الرفض · أرسل السبب إلى وليّ الأمر');
+          toast(action === 'uni_confirm' ? 'تأكّد طلب الزي' : 'رُفض طلب الزي');
           return;
         }
         if (action === 'salla_delete') {
           response = await sb.rpc('coach_delete_order', { p_order: id });
-          if (response.error) { alert.textContent = /in use/.test(response.error.message) ? 'ولي الأمر سجّل بالطلب ده، فما ينفع يتحذف. حدّث القائمة.' : 'تعذّر الحذف.'; return; }
+          if (response.error) { alert.textContent = /in use/.test(response.error.message) ? 'سجّل وليّ الأمر بهذا الطلب، فلا يمكن حذفه. حدّث القائمة.' : 'تعذّر الحذف.'; return; }
           reloadOnClose = true;
           dialog.close();
           toast('تم حذف الطلب');

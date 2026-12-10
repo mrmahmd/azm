@@ -168,7 +168,7 @@
     request_exists: 'عندك طلب قيد المراجعة.',
     kids_count: 'عدد الأبناء لازم يكون نفس العدد اللي في الطلب.'
   };
-  var MONTHS_LABEL = { 1: 'شهر', 2: 'شهرين', 6: '6 شهور', 12: 'سنة' };
+  var MONTHS_LABEL = { 1: 'شهر', 2: 'شهران', 6: '6 أشهر', 12: 'سنة' };
   // رقم الطلب: سلة أرقام، والكاش AZM-1001 (ولو كتب 1001 بس المنصة تفهمه)
   function cleanOrder(v) {
     var x = toDigits(v).toUpperCase().replace(/[\s#]/g, '');
@@ -422,7 +422,7 @@
     var bar = $('viewas-bar');
     if (!viewing) { if (bar) bar.remove(); return; }
     if (!bar) { bar = document.createElement('div'); bar.id = 'viewas-bar'; bar.className = 'viewas-bar'; bar.setAttribute('role', 'status'); document.body.insertBefore(bar, $('app')); }
-    bar.innerHTML = '<span>أنت تشاهد لوحة <b>' + esc(profile.full_name || profile.username) + '</b> (' + esc(ROLE_NAMES[profile.role] || '') + ' · <bdi dir="ltr">' + esc(profile.username) + '</bdi>) كدعم فني. أي إجراء يتسجّل باسمك.</span>' +
+    bar.innerHTML = '<span>أنت تشاهد لوحة <b>' + esc(profile.full_name || profile.username) + '</b> (' + esc(ROLE_NAMES[profile.role] || '') + ' · <bdi dir="ltr">' + esc(profile.username) + '</bdi>) بصفتك دعمًا فنيًا. أي إجراء يُسجَّل باسمك.</span>' +
       '<button type="button" class="btn btn-gold btn-sm" data-viewas-exit>رجوع للوحة الدعم</button>';
   }
   function viewAs(id, st, fromHistory) {
@@ -481,7 +481,7 @@
     applyState(st);
   }
   function viewNoRequest(req) {
-    return card(head(null, '', esc(profile.full_name || profile.username), req && req.status === 'rejected' ? 'آخر طلب تسجيل اترفض، وولي الأمر يقدر يعدّل ويرسل من جديد.' : 'عمل حسابه وما أرسل طلب التسجيل لسه.') +
+    return card(head(null, '', esc(profile.full_name || profile.username), req && req.status === 'rejected' ? 'رُفض آخر طلب تسجيل، ويمكن لوليّ الأمر التعديل وإعادة الإرسال.' : 'أنشأ حسابه ولم يرسل طلب التسجيل بعد.') +
       (req && req.reject_reason ? '<div class="reject-box"><span>سبب الرفض</span><p>' + esc(req.reject_reason) + '</p></div>' : '') +
       '<div class="cred"><div><span>رقم الجوال (اسم المستخدم)</span><b class="num">' + esc(profile.username) + '</b></div></div>' +
       (validPhone(profile.phone || profile.username) ? '<a class="btn btn-wa btn-block" style="margin-top:14px" target="_blank" rel="noopener" href="' + esc(waLink(profile.phone || profile.username, 'أهلًا ' + (profile.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم. باقي خطوة وحدة: ادخل حسابك برقم جوالك وكمّل طلب تسجيل ابنك: https://' + PORTAL_URL)) + '">واتساب: كمّل تسجيلك</a>' : ''));
@@ -777,7 +777,7 @@
     var icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>';
     var icon2 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M17 8v6M14 11h6"/></svg>';
     function item(v, ic, label, n) { return '<a href="#" data-staff-view="' + v + '"' + (staffView === v ? ' class="on" aria-current="page"' : '') + '>' + ic + '<span>' + label + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>'; }
-    var nav = (support ? item('requests', icon, 'طلبات التسجيل', nr) : '') + item('new', icon2, 'المشتركين الجدد', nn) +
+    var nav = (support ? item('requests', icon, 'طلبات التسجيل', nr) : '') + item('new', icon2, 'المشتركون الجدد', nn) +
       (support ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '<span class="nav-soon">باقي الأقسام قريبًا</span>');
     return '<div class="shell"><aside class="side"><div class="side-head"><img src="' + LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>' + (support ? 'الدعم الفني' : 'لوحة المدرب') + '</span></div></div><nav aria-label="أقسام اللوحة">' + nav + '</nav></aside>' +
       '<main class="main"><div class="topbar"><div class="who"><img src="' + LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name) + '<span class="role-badge">' + ROLE_NAMES[profile.role] + '</span></h1><p class="num">' + esc(profile.username) + '</p></div></div>' +
@@ -796,10 +796,10 @@
     ]).then(function (r) {
       for (var i = 0; i < 2; i++) if (r[i].error) throw r[i].error;
       coach.requests = r[0].data; coach.history = r[1].data;
-      var cards = coach.requests.map(requestCard).join('') || '<p class="empty">ما فيه طلبات جديدة. 👌</p>';
+      var cards = coach.requests.map(requestCard).join('') || '<p class="empty">لا توجد طلبات جديدة. 👌</p>';
       var hist = coach.history.map(requestCard).join('');
-      show(staffShell('طلبات التسجيل', 'كل طلب هنا المدرب أضافه بالمدة والمبلغ، وولي الأمر سجّل بنفس رقم الطلب والجوال وكتب تاريخ ميلاد كل ابن. بعد التفعيل المدرب المسئول عن التسجيل يختار مجموعة كل ابن ومدربه حسب العمر.',
-        '<div class="plist">' + cards + '</div>' + (hist ? '<h4 class="report-sub" style="margin-top:22px">آخر الطلبات اللي اتخذت فيها قرار</h4><div class="plist">' + hist + '</div>' : '')));
+      show(staffShell('طلبات التسجيل', 'كل طلب هنا أضافه المدرب بالمدة والمبلغ، وسجّل وليّ الأمر برقم الطلب والجوال نفسيهما وكتب تاريخ ميلاد كل ابن. وبعد التفعيل يختار المدرب المسؤول عن التسجيل مجموعة كل ابن ومدربه حسب العمر.',
+        '<div class="plist">' + cards + '</div>' + (hist ? '<h4 class="report-sub" style="margin-top:22px">آخر الطلبات التي اتُّخذ فيها قرار</h4><div class="plist">' + hist + '</div>' : '')));
     });
   }
   function refreshStaff() { return loadCoachRequests(); }
@@ -845,12 +845,12 @@
       });
     }
     function draw() {
-      var its = data.items, grouped = its.some(function (i) { return i.group_id; }), html = '<p class="muted">طلب <b class="num">' + esc(r.salla_order_no || '') + '</b> (' + esc(PAY_NAMES[r.payment_method] || '') + '). ' + (grouped ? 'بعد التفعيل الاشتراك يبدأ لوحده في المجموعة المحددة لكل ابن.' : 'بعد التفعيل هيظهر عند المدرب المسئول عن التسجيل علشان يختار مجموعة كل ابن ومدربه حسب العمر.') + '</p>';
+      var its = data.items, grouped = its.some(function (i) { return i.group_id; }), html = '<p class="muted">طلب <b class="num">' + esc(r.salla_order_no || '') + '</b> (' + esc(PAY_NAMES[r.payment_method] || '') + '). ' + (grouped ? 'بعد التفعيل يبدأ الاشتراك تلقائيًا في المجموعة المحدّدة لكل ابن.' : 'بعد التفعيل يظهر لدى المدرب المسؤول عن التسجيل ليختار مجموعة كل ابن ومدربه حسب العمر.') + '</p>';
       html += '<ul class="c-items">' + its.map(function (i, n) {
         return '<li><b>' + esc(kidName(i.player_id)) + kidAge(i.player_id) + '</b><span>' + (i.group_id ? '<b class="c-grp">' + esc(labelOf(i.group_id)) + '</b>' : 'المدرب هيختار المجموعة') +
           (i.start_date ? ' · ' + fmt(i.start_date) + ' ← ' + fmt(i.end_date) : '') + '</span>' +
-          (grouped && n < its.length - 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-ac-swap="' + i.id + ':' + its[n + 1].id + '">⇅ تبديل مع اللي تحته</button>' : '') + '</li>';
-      }).join('') + '</ul>' + (grouped && its.length > 1 ? '<p class="hint">لو ولي الأمر كتب الأبناء بترتيب مختلف عن الطلب، بدّلهم قبل التفعيل علشان كل ابن يروح مجموعته الصح.</p>' : '');
+          (grouped && n < its.length - 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-ac-swap="' + i.id + ':' + its[n + 1].id + '">⇅ تبديل مع الذي يليه</button>' : '') + '</li>';
+      }).join('') + '</ul>' + (grouped && its.length > 1 ? '<p class="hint">إن كتب وليّ الأمر الأبناء بترتيب مختلف عن الطلب، فبدّلهم قبل التفعيل ليذهب كل ابن إلى مجموعته الصحيحة.</p>' : '');
       m.querySelector('#ac-body').innerHTML = html;
       m.querySelector('#ac-save').disabled = false;
     }

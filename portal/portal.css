@@ -374,7 +374,7 @@ table.t tr:hover td { background: rgba(255, 255, 255, .025); }
 .parent-tabs { display: flex; gap: 6px; margin-bottom: 14px; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); overflow-x: auto; }
 .parent-tabs button { flex: 1; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--text-soft); font-weight: 800; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
 .parent-tabs button.on { background: var(--gold); color: #0b1712; }
-.finance-tabs { width: min(100%, 360px); }
+.finance-tabs { width: min(100%, 460px); }
 [data-coach-expense-filter] { align-items: end; margin-bottom: 14px; }
 .expired-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; padding: 12px 14px; border-radius: 14px; background: rgba(224, 100, 79, .14); border: 1px solid rgba(224, 100, 79, .5); color: #ff9b88; font-weight: 800; }
 .expired-banner svg { width: 20px; height: 20px; }
@@ -1008,3 +1008,9 @@ button.att-cell:hover { transform: translateY(-1px); border-color: rgba(213, 166
 .att-ex-btn { justify-self: start; font-size: 11.5px; padding: 0; }
 .att-ex-btn { color: var(--gold); text-decoration: none; font-weight: 700; }
 .att-names .empty { grid-column: 1 / -1; }
+/* عُهدة المدرب */
+.c-alert { padding: 10px 14px; border-radius: 12px; margin-bottom: 12px; font-size: 13.5px; font-weight: 700; }
+.c-alert.bad { color: var(--red); background: rgba(224, 100, 79, .12); }
+.c-alert.warn { color: var(--yellow); background: rgba(242, 201, 76, .12); }
+.c-table td.neg { color: var(--red); }
+.c-table td.pos { color: var(--green); }
