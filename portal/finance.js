@@ -185,5 +185,25 @@
     };
   }
 
-  window.AZM_FINANCE = { START, START_MONTH, read, build, combine, monthOf, monthName, monthAt, monthsBetween, riyadhDay, categoryName, cents };
+  // صافي الربح لفترة: النقدي (ما دُفع فعلًا) والحقيقي (مصروفات الفترة + التزاماتها المستحقة حتى لو لم تُدفع بعد)
+  function profit(model, monthList) {
+    const set = new Set(monthList);
+    const cur = combine(model, monthList);
+    if (!cur) return null;
+    const ordinary = model.entries.filter(e => e.type === 'expense' && set.has(e.month) && !e.row.settled_at).reduce((t, e) => t + e.amount, 0);
+    const incurred = model.obligations.filter(row => set.has(row.report_month.slice(0, 7)));
+    const obligations = incurred.reduce((t, row) => t + cents(row.amount), 0);
+    const unpaid = incurred.filter(row => row.status === 'due').reduce((t, row) => t + cents(row.amount), 0);
+    const realExpenses = ordinary + obligations;
+    const realNet = cur.revenue - realExpenses;
+    const avgSub = cur.subscriptionCount ? cur.subscriptions / cur.subscriptionCount : 0;
+    const nonSub = cur.revenue - cur.subscriptions;
+    const breakEven = avgSub ? Math.max(0, Math.ceil((realExpenses - nonSub) / avgSub)) : null;
+    return {
+      revenue: cur.revenue, cashExpenses: cur.expenses, cashNet: cur.net, ordinary, obligations, unpaid, realExpenses, realNet,
+      margin: cur.revenue ? realNet / cur.revenue * 100 : null, avgSub, breakEven, subs: cur.subscriptionCount, partial: cur.partial
+    };
+  }
+
+  window.AZM_FINANCE = { START, START_MONTH, read, build, combine, profit, monthOf, monthName, monthAt, monthsBetween, riyadhDay, categoryName, cents };
 })();

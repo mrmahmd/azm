@@ -97,7 +97,7 @@
     const state = {
       tab: granted[0], sequence: 0, detail: 0, dataset: null, output: null,
       page: {}, group: '', search: '', filter: '', reportKind: 'summary',
-      fin: { method: '', status: '', group: '', search: '' }, financeView: 'statement'
+      fin: { method: '', status: '', group: '', search: '' }, financeView: 'statement', exp: { q: '', cat: '', sort: 'date' }
     };
 
     root.innerHTML = '<div class="shell supervisor-shell"><aside class="side"><div class="side-head">' +
@@ -418,6 +418,136 @@
         '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
 
+    /* ---------- مكوّنات المالية المشتركة ---------- */
+    const catColors = { equipment: '#5aa0ff', uniforms: '#d5a63e', communications: '#a48cff', meetings: '#2fd37a',
+      compensation: '#ff8a73', marketing: '#ff6fb1', rent: '#f2c14e', other: '#9aa4ae' };
+    const catColor = key => catColors[key] || catColors.other;
+    const dayFormat = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+    const weekdayFormat = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', timeZone: 'UTC' });
+    const dayCell = day => '<span class="fday"><b>' + escape(dayFormat.format(new Date(day + 'T00:00Z'))) + '</b><small>' +
+      escape(weekdayFormat.format(new Date(day + 'T00:00Z'))) + '</small></span>';
+    // بطاقات ملخص: قيمة بالهللات (cents) أو نص جاهز
+    function finCards(items, layout = '') {
+      return '<div class="fcards ' + layout + '">' + items.filter(Boolean).map(item =>
+        '<article class="fcard tone-' + (item.tone || 'gold') + (item.hero ? ' hero' : '') + '">' +
+        '<span class="fcard-label">' + escape(item.label) + '</span>' +
+        '<strong>' + (item.text != null ? '<bdi class="amt">' + escape(item.text) + '</bdi>' : amount(item.value, { zero: '0' })) +
+        (item.text == null && item.unit !== false ? '<em>ر.س.</em>' : '') + '</strong>' +
+        (item.sub || item.badge ? '<small>' + (item.badge || '') + (item.sub ? '<span>' + escape(item.sub) + '</span>' : '') + '</small>' : '') +
+        '</article>').join('') + '</div>';
+    }
+    function catChip(key) {
+      return '<span class="fchip" style="--cc:' + catColor(key) + '">' + escape(F.categoryName(key)) + '</span>';
+    }
+
+    /* ---------- صافي الربح ---------- */
+    function profitSection(model, list, prevList) {
+      const p = F.profit(model, list);
+      if (!p) return '';
+      const pp = prevList.length ? F.profit(model, prevList) : null;
+      const positive = p.realNet >= 0;
+      const margin = p.margin == null ? null : Math.round(p.margin);
+      const ring = margin == null ? 0 : Math.max(0, Math.min(100, Math.abs(margin)));
+      const scale = Math.max(p.revenue, p.realExpenses, 1);
+      const bar = (label, value, cls, note) => '<li class="wf ' + cls + '"><span class="wf-label">' + label + '</span>' +
+        '<span class="wf-track"><i style="--w:' + (Math.abs(value) / scale * 100).toFixed(1) + '%"></i></span>' +
+        '<span class="wf-val">' + amount(value) + '</span>' + (note ? '<small class="wf-note">' + escape(note) + '</small>' : '') + '</li>';
+      const waterfall = '<ul class="waterfall">' +
+        bar('الإيرادات', p.revenue, 'wf-in') +
+        bar('المصروفات المدفوعة', -p.ordinary, 'wf-out') +
+        (p.obligations ? bar('التزامات الفترة', -p.obligations, 'wf-due', p.unpaid ? 'منها ' + amountFmt.format(p.unpaid / 100) + ' لم تُدفع بعد' : 'مدفوعة') : '') +
+        bar('صافي الربح', p.realNet, positive ? 'wf-net' : 'wf-loss') + '</ul>';
+      // نقطة التعادل: كم اشتراكًا يغطي تكاليف الفترة بمتوسط سعر الاشتراك الحالي
+      let breakEven = '';
+      if (p.breakEven != null) {
+        const done = Math.min(100, p.breakEven ? p.subs / p.breakEven * 100 : 100);
+        const covered = p.subs >= p.breakEven;
+        breakEven = '<div class="beven' + (covered ? ' ok' : '') + '"><div class="beven-head"><span>نقطة التعادل: اشتراكات تغطّي التكاليف</span><b>' + num(p.breakEven) + ' اشتراك</b></div>' +
+          '<span class="beven-track"><i style="--w:' + done.toFixed(1) + '%"></i></span><p>' + (covered
+            ? 'لديك <b>' + num(p.subs) + '</b> اشتراكًا، فالتكاليف مغطّاة، وكل اشتراك فوق <b>' + num(p.breakEven) + '</b> ربح صافٍ.'
+            : 'لديك <b>' + num(p.subs) + '</b> اشتراكًا، وتحتاج <b>' + num(p.breakEven - p.subs) + '</b> اشتراكًا إضافيًا بمتوسط <bdi>' + amountFmt.format(Math.round(p.avgSub / 100)) + '</bdi> ر.س. لتغطية تكاليف الفترة.') + '</p></div>';
+      }
+      // اتجاه صافي الربح عبر الشهور
+      const trendData = model.months.map(month => [month, F.profit(model, [month])]).filter(([, value]) => value);
+      const peak = Math.max(1, ...trendData.map(([, value]) => Math.abs(value.realNet)));
+      const hasNeg = trendData.some(([, value]) => value.realNet < 0);
+      const trend = '<div class="ptrend' + (hasNeg ? ' has-neg' : '') + '" role="img" aria-label="صافي الربح لكل شهر">' + trendData.map(([month, value]) => {
+        const h = Math.max(4, Math.abs(value.realNet) / peak * 100).toFixed(1);
+        const neg = value.realNet < 0;
+        return '<div class="ptrend-col' + (list.includes(month) ? ' on' : '') + (neg ? ' neg' : '') + '"><span class="ptrend-val">' + amount(value.realNet) + '</span>' +
+          '<span class="ptrend-bar"><span class="up">' + (neg ? '' : '<i style="--h:' + h + '%"></i>') + '</span>' + (hasNeg ? '<span class="dn">' + (neg ? '<i style="--h:' + h + '%"></i>' : '') + '</span>' : '') +
+          '</span><span class="ptrend-m">' + escape(D.monthName(month)) + '</span></div>';
+      }).join('') + '</div>';
+      const verdict = positive ? (p.realNet ? 'الأكاديمية رابحة في هذه الفترة' : 'الفترة متعادلة') : 'الفترة خاسرة، والفرق يغطّيه التمويل';
+      return '<section class="card profit-card"><div class="profit-head"><div><h3>صافي الربح</h3><p class="muted">الإيرادات ناقص كل تكاليف الفترة، ومنها الالتزامات المستحقة حتى لو لم تُدفع بعد.</p></div>' +
+        (pp ? changeBadge(p.realNet, pp.realNet, false) : '') + '</div>' +
+        '<div class="profit-grid"><div class="profit-hero ' + (positive ? 'pos' : 'neg') + '">' +
+        '<div class="ring" style="--p:' + ring + '"><div><b><bdi dir="ltr">' + (margin == null ? '—' : margin + '%') + '</bdi></b><small>هامش الربح</small></div></div>' +
+        '<div class="profit-figure"><span>' + verdict + '</span><strong>' + amount(p.realNet) + '<em>ر.س.</em></strong>' +
+        '<small>الربح النقدي (ما دُفع فعلًا): <bdi>' + amount(p.cashNet) + '</bdi></small></div></div>' + waterfall + '</div>' +
+        '<div class="profit-foot">' + breakEven + (trendData.length > 1 ? '<div class="ptrend-wrap"><span class="ptrend-title">صافي الربح شهريًا</span>' + trend + '</div>' : '') + '</div></section>';
+    }
+
+    /* ---------- سجل المصروفات المنظّم ---------- */
+    function expenseLedger(paid) {
+      const f = state.exp;
+      const needle = normalize(f.q);
+      const used = [...new Set(paid.map(entry => entry.category))];
+      let rows = paid.filter(entry => (!f.cat || entry.category === f.cat) && (!needle || normalize(entry.ref).includes(needle)));
+      rows = rows.slice().sort(f.sort === 'amount' ? (a, b) => b.amount - a.amount : (a, b) => b.day.localeCompare(a.day));
+      const total = rows.reduce((t, entry) => t + entry.amount, 0);
+      state.output = {
+        title: 'سجل المصروفات المدفوعة', moneyColumn: 5,
+        columns: ['تاريخ الصرف', 'الشهر المالي', 'الفئة', 'البيان', 'مصدر الصرف', 'المبلغ (ريال)'],
+        rows: rows.map(entry => [entry.day, D.monthName(entry.month), F.categoryName(entry.category), entry.ref, expenses.sources[entry.source] || expenses.sources.academy, entry.amount / 100])
+      };
+      const chips = '<div class="fin-chips exp-chips" role="group" aria-label="تصفية حسب الفئة">' +
+        '<button type="button" data-super-exp-cat=""' + (!f.cat ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>الكل <small>' + num(paid.length) + '</small></button>' +
+        used.map(key => '<button type="button" data-super-exp-cat="' + key + '" style="--cc:' + catColor(key) + '"' + (f.cat === key ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '><i></i>' +
+          escape(F.categoryName(key)) + ' <small>' + num(paid.filter(entry => entry.category === key).length) + '</small></button>').join('') + '</div>';
+      const tools = '<form class="ftools" data-super-exp-filter><label class="fsearch"><span class="sr-only">بحث في البيان</span><input type="search" name="q" maxlength="80" value="' +
+        escape(f.q) + '" placeholder="ابحث في البيان…"></label>' +
+        '<label class="fsort">الترتيب<select name="sort"><option value="date"' + (f.sort !== 'amount' ? ' selected' : '') + '>الأحدث أولًا</option><option value="amount"' +
+        (f.sort === 'amount' ? ' selected' : '') + '>الأعلى مبلغًا</option></select></label><button class="btn btn-gold btn-sm">بحث</button></form>';
+      if (!rows.length) return chips + tools + empty(paid.length ? 'لا توجد بنود مطابقة للبحث.' : 'لا توجد مصروفات مدفوعة في الفترة.');
+      const line = entry => '<tr><td>' + dayCell(entry.day) + '</td><td class="fdesc"><b>' + escape(entry.ref) + '</b>' +
+        (entry.row.settled_at ? '<small>التزام سُدِّد</small>' : '') + '</td><td>' + catChip(entry.category) + '</td><td>' +
+        (entry.source === 'custody' ? '<span class="fsrc custody">من العُهدة</span>' : '<span class="fsrc">الأكاديمية</span>') + '</td><td class="fnum">' + amount(entry.amount) + '</td></tr>';
+      let body = '';
+      if (f.sort === 'amount') body = rows.map(line).join('');
+      else {
+        const months = [...new Set(rows.map(entry => entry.month))];
+        body = months.map(month => {
+          const list = rows.filter(entry => entry.month === month);
+          const subtotal = list.reduce((t, entry) => t + entry.amount, 0);
+          return '<tr class="fgroup"><th colspan="4" scope="rowgroup">' + escape(D.monthName(month)) + ' <small>' + num(list.length) + ' بند</small></th><td class="fnum">' + amount(subtotal) + '</td></tr>' +
+            list.map(line).join('');
+        }).join('');
+      }
+      return chips + tools + exportButtons() +
+        '<div class="ftable-wrap" role="region" aria-label="سجل المصروفات المدفوعة" tabindex="0"><table class="ftable ftable-exp"><thead><tr><th scope="col">التاريخ</th><th scope="col">البيان</th>' +
+        '<th scope="col">الفئة</th><th scope="col">مصدر الصرف</th><th scope="col" class="fnum">المبلغ <small>ر.س.</small></th></tr></thead><tbody>' + body +
+        '</tbody><tfoot><tr><th colspan="4" scope="row">الإجمالي <small>' + num(rows.length) + ' بند</small></th><td class="fnum">' + amount(total) + '</td></tr></tfoot></table></div>';
+    }
+    function sourceSplit(cur) {
+      const parts = [['اشتراكات', cur.subscriptions, '#2fd37a'], ['مبيعات الزي', cur.uniforms, '#d5a63e'], ['إيرادات أخرى', cur.other, '#a48cff'], ['التمويل والدعم', cur.funding, '#6fb0ff']].filter(part => part[1]);
+      const total = parts.reduce((t, part) => t + part[1], 0);
+      if (!total) return empty('لا توجد أموال واردة في الفترة.');
+      return '<div class="csplit" role="img" aria-label="مصادر الأموال">' + parts.map(([label, value, color]) => '<i style="--cc:' + color + ';flex:' + value + '" title="' + label + '"></i>').join('') + '</div>' +
+        '<ul class="clegend">' + parts.map(([label, value, color]) => '<li style="--cc:' + color + '"><span><i></i>' + label + '</span><b>' + amount(value) +
+          '</b><small><bdi dir="ltr">' + Math.round(value / total * 100) + '%</bdi></small></li>').join('') + '</ul>';
+    }
+    // توزيع المصروفات على الفئات: شريط واحد مقسّم + مفتاح
+    function categorySplit(paid) {
+      const total = paid.reduce((t, entry) => t + entry.amount, 0);
+      if (!total) return empty('لا توجد مصروفات مدفوعة في الفترة.');
+      const byCat = [...paid.reduce((map, entry) => map.set(entry.category, (map.get(entry.category) || 0) + entry.amount), new Map())].sort((a, b) => b[1] - a[1]);
+      return '<div class="csplit" role="img" aria-label="توزيع المصروفات على الفئات">' + byCat.map(([key, value]) =>
+        '<i style="--cc:' + catColor(key) + ';flex:' + value + '" title="' + escape(F.categoryName(key)) + '"></i>').join('') + '</div>' +
+        '<ul class="clegend">' + byCat.map(([key, value]) => '<li style="--cc:' + catColor(key) + '"><span><i></i>' + escape(F.categoryName(key)) + '</span><b>' + amount(value) +
+          '</b><small><bdi dir="ltr">' + Math.round(value / total * 100) + '%</bdi></small></li>').join('') + '</ul>';
+    }
+
     /* ---------- الملخص الشهري: قائمة دخل برصيد متراكم ---------- */
     function financeStatement(data) {
       const model = data.model, period = data.period;
@@ -428,12 +558,12 @@
       const prevList = previousMonths(list), prev = prevList.length ? F.combine(model, prevList) : null;
       const label = period.label + (cur.partial ? ' (حتى اليوم)' : '');
       const tiles = [
-        ['رصيد الصندوق بنهاية الفترة', sar(cur.closing), cur.closing < 0 ? colors[4] : colors[0], 'رصيد أول الفترة ' + sar(cur.opening)],
-        ['إيرادات التشغيل', sar(cur.revenue), colors[1], num(cur.subscriptionCount) + ' اشتراك · ' + num(cur.uniformCount) + ' قطعة زي'],
-        ['المصروفات المدفوعة', sar(cur.expenses), colors[4], num(cur.expenseCount) + ' بند'],
-        ['صافي التشغيل', sar(cur.net), cur.net < 0 ? colors[4] : colors[1], cur.net < 0 ? 'عجز تغطّيه أموال التمويل' : 'فائض'],
-        ['التمويل والدعم', sar(cur.funding), colors[2], 'ليس إيراد تشغيل'],
-        ['مستحقات غير مدفوعة', sar(cur.outstanding), cur.outstanding ? colors[3] : colors[1], cur.outstanding ? 'بعد سدادها: ' + sar(cur.closing - cur.outstanding) : 'لا توجد']
+        { label: 'رصيد الصندوق بنهاية الفترة', value: cur.closing, tone: cur.closing < 0 ? 'red' : 'gold', hero: true, sub: 'رصيد أول الفترة ' + amountFmt.format(cur.opening / 100) + ' ر.س.',
+          badge: prev ? changeBadge(cur.closing, prev.closing, false) : '' },
+        { label: 'إيرادات التشغيل', value: cur.revenue, tone: 'green', sub: num(cur.subscriptionCount) + ' اشتراك · ' + num(cur.uniformCount) + ' قطعة زي', badge: prev ? changeBadge(cur.revenue, prev.revenue, false) : '' },
+        { label: 'المصروفات المدفوعة', value: cur.expenses, tone: 'red', sub: num(cur.expenseCount) + ' بند', badge: prev ? changeBadge(cur.expenses, prev.expenses, true) : '' },
+        { label: 'التمويل والدعم', value: cur.funding, tone: 'blue', sub: 'لا يدخل في الربح' },
+        { label: 'مستحقات غير مدفوعة', value: cur.outstanding, tone: cur.outstanding ? 'amber' : 'green', sub: cur.outstanding ? 'الصندوق بعد سدادها ' + amountFmt.format((cur.closing - cur.outstanding) / 100) + ' ر.س.' : 'لا توجد' }
       ];
       const categoriesUsed = [...new Set([...cur.expenseByCategory.keys(), ...(prev ? prev.expenseByCategory.keys() : [])])]
         .sort((a, b) => (cur.expenseByCategory.get(b) || 0) - (cur.expenseByCategory.get(a) || 0));
@@ -461,9 +591,6 @@
           return [name, value == null ? '' : sign * value / 100, ...(prev ? [before == null ? '' : sign * before / 100] : [])];
         })
       };
-      const expenseChart = categoriesUsed.length ? chart(categoriesUsed.map((key, index) => [F.categoryName(key), (cur.expenseByCategory.get(key) || 0) / 100, colors[index % colors.length]]), false, true) : empty('لا توجد مصروفات مدفوعة في الفترة.');
-      const sourceChart = chart([['اشتراكات', cur.subscriptions / 100, colors[1]], ['مبيعات الزي', cur.uniforms / 100, colors[0]],
-        ['إيرادات أخرى', cur.other / 100, colors[2]], ['التمويل والدعم', cur.funding / 100, colors[3]]], false, true);
       // جدول تطوّر كل الشهور مع الإقفال
       const canClose = model.missing.indexOf('إقفال الشهر') < 0;
       const monthRows = model.months.slice().reverse().map(month => {
@@ -472,35 +599,39 @@
         const action = !canClose ? '—' : closed
           ? '<span class="st st-ok">مُقفل</span> <button class="btn btn-ghost btn-sm" type="button" data-super-fin-reopen="' + month + '">إعادة فتح</button>'
           : finished ? '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-close="' + month + '">إقفال الشهر</button>' : '<span class="st st-info">جارٍ</span>';
-        return '<tr><th scope="row">' + escape(s.label) + '</th><td>' + signed(s.revenue) + '</td><td>' + signed(-s.expenses) + '</td><td>' + signed(s.net) + '</td><td>' +
-          signed(s.funding) + '</td><td>' + signed(s.closing, 'fin-strong') + '</td><td>' + (s.outstanding ? signed(-s.outstanding) : '—') + '</td><td>' + action + '</td></tr>';
+        const real = F.profit(model, [month]);
+        return '<tr><th scope="row">' + escape(s.label) + '</th><td class="fnum">' + amount(s.revenue) + '</td><td class="fnum">' + amount(s.expenses) + '</td><td class="fnum">' + amount(real ? real.realNet : s.net) + '</td><td class="fnum">' +
+          amount(s.funding) + '</td><td class="fnum fstrong">' + amount(s.closing) + '</td><td class="fnum">' + amount(s.outstanding) + '</td><td>' + action + '</td></tr>';
       }).join('');
-      const monthsTable = '<div class="table-wrap fin-months" role="region" aria-label="تطوّر الشهور" tabindex="0"><table class="t"><thead><tr><th scope="col">الشهر</th><th scope="col">الإيرادات</th>' +
-        '<th scope="col">المصروفات</th><th scope="col">صافي التشغيل</th><th scope="col">التمويل</th><th scope="col">رصيد آخر الشهر</th><th scope="col">مستحقات</th><th scope="col">الحالة</th></tr></thead><tbody>' +
+      const monthsTable = '<div class="ftable-wrap fin-months" role="region" aria-label="تطوّر الشهور" tabindex="0"><table class="ftable"><thead><tr><th scope="col">الشهر</th><th scope="col" class="fnum">الإيرادات</th>' +
+        '<th scope="col" class="fnum">المصروفات المدفوعة</th><th scope="col" class="fnum">صافي الربح</th><th scope="col" class="fnum">التمويل</th><th scope="col" class="fnum">رصيد آخر الشهر</th><th scope="col" class="fnum">مستحقات</th><th scope="col">الحالة</th></tr></thead><tbody>' +
         monthRows + '</tbody></table></div><p class="super-note">الشهر المُقفل لا تُعدَّل حركاته (دفعات ومصروفات وعُهد) حتى يُعاد فتحه.</p>';
       const dueNow = model.obligations.filter(row => row.status === 'due');
       const reviewItems = [
-        ...dueNow.map(row => ['التزام غير مدفوع', row.description + ' · ' + sar(F.cents(row.amount)), 'expenses']),
-        ...model.review.map(entry => ['دفعة بلا لاعب مسجّل', entry.ref + ' · ' + entry.who + ' · ' + sar(entry.amount), 'revenue']),
+        ...dueNow.map(row => ['التزام غير مدفوع', row.description + ' · ' + amountFmt.format(Number(row.amount)) + ' ر.س.', 'expenses']),
+        ...model.review.map(entry => ['دفعة بلا لاعب مسجّل', entry.ref + ' · ' + entry.who + ' · ' + amountFmt.format(entry.amount / 100) + ' ر.س.', 'revenue']),
         ...model.entries.filter(entry => entry.source === 'manual' && entry.type === 'subscription' && !entry.player_id)
-          .map(entry => ['اشتراك قبل المنصة غير مربوط بلاعب', entry.who + ' · ' + sar(entry.amount), 'revenue'])
+          .map(entry => ['اشتراك قبل المنصة غير مربوط بلاعب', entry.who + ' · ' + amountFmt.format(entry.amount / 100) + ' ر.س.', 'revenue'])
       ];
       const reviewCard = card('تحتاج مراجعة', reviewItems.length ? '<ul class="fin-review">' + reviewItems.map(([kind, text, view]) =>
         '<li><span class="st st-warn">' + kind + '</span><span>' + escape(text) + '</span><button class="btn btn-ghost btn-sm" type="button" data-super-fin-view="' + view + '">عرض</button></li>').join('') + '</ul>'
         : empty('كل الحركات مكتملة ومطابقة.'));
-      return header + '<div class="super-fin-summary">' + kpis(tiles, 'super-fin-kpis fin-kpis') + '</div>' +
+      return header + finCards(tiles, 'fcards-statement') + profitSection(model, list, prevList) +
         card('قائمة الدخل · ' + escape(label), exportButtons() + statement +
           '<p class="super-note">كل حركة محسوبة بتاريخها الفعلي، وما قبل 1 نوفمبر 2026 محسوب في نوفمبر (شهر التأسيس). التمويل لا يدخل في صافي التشغيل، والمستحقات غير المدفوعة لا تُخصم من الصندوق حتى تُدفع.</p>') +
-        '<div class="grid grid-2 super-section">' + card('المصروفات حسب الفئة', expenseChart) + card('مصادر الأموال', sourceChart) + '</div>' +
+        '<div class="grid grid-2 super-section">' + card('المصروفات حسب الفئة', categorySplit(model.entries.filter(entry => entry.type === 'expense' && list.includes(entry.month)))) +
+        card('مصادر الأموال', sourceSplit(cur)) + '</div>' +
         '<div class="super-section">' + card('تطوّر الشهور', monthsTable) + '</div>' +
         '<div class="super-section">' + reviewCard + '</div>';
     }
 
     /* ---------- الإيرادات ---------- */
     function finance(data) {
-      if (state.financeView === 'statement') return financeStatement(data);
-      if (state.financeView === 'expenses') return financeExpenses(data);
-      if (state.financeView === 'custody') return financeCustody(data);
+      const view = state.financeView;
+      const html = view === 'statement' ? financeStatement(data) : view === 'expenses' ? financeExpenses(data) : view === 'custody' ? financeCustody(data) : financeRevenue(data);
+      return '<div class="fin-scope">' + html + '</div>';
+    }
+    function financeRevenue(data) {
       const period = data.period, model = data.model;
       const sum = list => list.reduce((total, item) => total + (Number(item.amount) || 0), 0);
       const paidDay = item => D.today(new Date(item.payment.paid_at));
@@ -515,21 +646,21 @@
       const revenue = sum(current);
       const partSum = test => extras.filter(test).reduce((total, entry) => total + entry.amount, 0) / 100;
       const parts = [['قبل المنصة', partSum(e => e.type === 'subscription')], ['الزي', partSum(e => e.type === 'uniform')], ['أخرى', partSum(e => e.type === 'other')]];
-      const extraParts = parts.filter(([, value]) => value).map(([label, value]) => ' · ' + label + ' ' + money(value)).join('');
+      const extraParts = parts.filter(([, value]) => value).map(([label, value]) => ' · ' + label + ' ' + amountFmt.format(value)).join('');
       const unregistered = items.filter(item => item.order?.status === 'available');
       const amountBySub = new Map(items.filter(item => item.subscription_id).map(item => [item.subscription_id, Number(item.amount)]));
       const soon = data.stats.items.filter(entry => entry.row && !entry.upcoming && entry.row.end_date >= now && entry.row.end_date <= D.offsetDay(now, 30));
       const expected = soon.reduce((total, entry) => total + (amountBySub.get(entry.row.id) || 0), 0);
       const seatLimit = data.settings?.offer_seats;
       const offerUsed = items.filter(item => item.is_offer).length;
+      const c100 = value => Math.round((value || 0) * 100);
       const tiles = [
-        ['إجمالي إيرادات التشغيل', money(revenue + extraRevenue), colors[0], 'اشتراكات المنصة ' + money(revenue) + extraParts],
-        ['التمويل والدعم', money(funding), colors[2]],
-        ['اشتراكات مدفوعة عبر المنصة', num(current.length), colors[2]],
-        ['متوسط الاشتراك', money(current.length ? revenue / current.length : null), colors[3]],
-        ['مدفوع ولم يسجّل وليّ الأمر', money(sum(unregistered)), colors[4], num(unregistered.length) + ' اشتراك'],
-        ['متوقَّع تجديده خلال 30 يومًا', money(expected), colors[1], num(soon.length) + ' اشتراك'],
-        ['مقاعد عرض التأسيس المتبقية', seatLimit == null ? '—' : num(Math.max(0, seatLimit - offerUsed)), colors[0]]
+        { label: 'إجمالي إيرادات التشغيل', value: c100(revenue + extraRevenue), tone: 'green', hero: true, sub: 'اشتراكات المنصة ' + amountFmt.format(revenue) + extraParts + ' (ر.س.)' },
+        { label: 'التمويل والدعم', value: c100(funding), tone: 'blue', sub: 'لا يدخل في الربح' },
+        { label: 'اشتراكات مدفوعة عبر المنصة', text: num(current.length), tone: 'gold', sub: 'متوسط الاشتراك ' + (current.length ? amountFmt.format(Math.round(revenue / current.length)) : '—') + ' ر.س.' },
+        { label: 'مدفوع ولم يسجّل وليّ الأمر', value: c100(sum(unregistered)), tone: unregistered.length ? 'amber' : 'green', sub: num(unregistered.length) + ' اشتراك' },
+        { label: 'متوقَّع تجديده خلال 30 يومًا', value: c100(expected), tone: 'gold', sub: num(soon.length) + ' اشتراك' },
+        { label: 'مقاعد عرض التأسيس المتبقية', text: seatLimit == null ? '—' : num(Math.max(0, seatLimit - offerUsed)), tone: 'blue' }
       ];
       const f = state.fin, needle = normalize(f.search);
       const rows = current.filter(item => {
@@ -569,7 +700,7 @@
         (extraRows ? '<div class="table-wrap super-table" role="region" aria-label="إيرادات أخرى وتمويل" tabindex="0"><table class="t"><thead><tr><th scope="col">التاريخ</th><th scope="col">النوع</th>' +
           '<th scope="col">البيان</th><th scope="col">الدافع</th><th scope="col">المبلغ</th></tr></thead><tbody>' + extraRows + '</tbody></table></div>' : empty('لا توجد إيرادات أخرى أو تمويل في الفترة.')) +
         '<p class="super-note">التمويل (مثل دعم سرج) يُضاف لرصيد الصندوق لكنه لا يُحسب إيراد تشغيل. اشتراكات ما قبل المنصة مسجّلة من الشيت الأصلي.</p>');
-      return financeNav(period) + missingNote(model) + '<div class="super-fin-summary">' + kpis(tiles, 'super-fin-kpis') + '</div>' +
+      return financeNav(period) + missingNote(model) + finCards(tiles, 'fcards-revenue') +
         '<p class="super-note">مبالغ الاشتراكات هي التي سجّلها المدرب لكل ابن منذ إضافة الطلب، ولو لم يسجّل وليّ الأمر حسابه بعد. الإيراد يُحسب بتاريخ الاستلام الفعلي، وما قبل 1 نوفمبر 2026 محسوب في نوفمبر.</p>' +
         '<div class="grid grid-2">' + card('اشتراكات المنصة حسب طريقة الدفع', methodChart) + card('جديد وتجديد', kindChart) + '</div>' +
         '<div class="super-section">' + extraCard + '</div>' +
@@ -584,43 +715,45 @@
       const header = financeNav(period) + missingNote(model);
       const inPeriod = entry => entry.month >= period.start.slice(0, 7) && entry.month <= period.through.slice(0, 7);
       const paid = model.entries.filter(entry => entry.type === 'expense' && inPeriod(entry));
-      const rows = paid.map(entry => entry.row);
-      const ledger = card('تفاصيل المصروفات المدفوعة', expenses.ledger(rows, escape));
-      const categories = new Map();
-      let total = 0, largest = null, fromCustody = 0;
-      for (const entry of paid) {
-        total += entry.amount;
-        if (entry.source === 'custody') fromCustody += entry.amount;
-        categories.set(entry.category, (categories.get(entry.category) || 0) + entry.amount);
-        if (!largest || entry.amount > largest.amount) largest = entry;
-      }
-      const chartRows = [...categories].sort((a, b) => b[1] - a[1]).map(([category, value]) => [F.categoryName(category), value / 100]);
+      const list = periodMonths(period), prevList = previousMonths(list);
+      const prevPaid = prevList.length ? model.entries.filter(entry => entry.type === 'expense' && prevList.includes(entry.month)) : null;
+      const total = paid.reduce((t, entry) => t + entry.amount, 0);
+      const prevTotal = prevPaid ? prevPaid.reduce((t, entry) => t + entry.amount, 0) : null;
+      const fromCustody = paid.filter(entry => entry.source === 'custody').reduce((t, entry) => t + entry.amount, 0);
+      const largest = paid.reduce((top, entry) => !top || entry.amount > top.amount ? entry : top, null);
+      const byCat = [...paid.reduce((map, entry) => map.set(entry.category, (map.get(entry.category) || 0) + entry.amount), new Map())].sort((a, b) => b[1] - a[1]);
       const dueRows = model.obligations.slice().sort((a, b) => (a.status === 'due' ? 0 : 1) - (b.status === 'due' ? 0 : 1) || b.report_month.localeCompare(a.report_month));
-      const dueTotal = dueRows.filter(row => row.status === 'due').reduce((sum, row) => sum + F.cents(row.amount), 0);
-      const metrics = [
-        ['إجمالي المصروفات المدفوعة', sar(total), colors[0]],
-        ['منها من عُهدة المدرب', sar(fromCustody), colors[2]],
-        ['أكبر مصروف', largest ? sar(largest.amount) : '—', colors[1], largest?.ref],
-        ['التزامات غير مدفوعة', sar(dueTotal), dueTotal ? colors[3] : colors[1], num(dueRows.filter(row => row.status === 'due').length) + ' بند']
-      ];
+      const dueList = dueRows.filter(row => row.status === 'due');
+      const dueTotal = dueList.reduce((sum, row) => sum + F.cents(row.amount), 0);
+      const days = Math.max(1, Math.round((new Date(period.through + 'T00:00Z') - new Date(period.start + 'T00:00Z')) / 864e5) + 1);
+      const cards = finCards([
+        { label: 'إجمالي المصروفات المدفوعة', value: total, tone: 'red', hero: true, sub: num(paid.length) + ' بند · متوسط البند ' + (paid.length ? amountFmt.format(Math.round(total / paid.length) / 100) : '0') + ' ر.س.',
+          badge: prevTotal != null ? changeBadge(total, prevTotal, true) : '' },
+        { label: 'أكبر فئة', text: byCat.length ? F.categoryName(byCat[0][0]) : '—', tone: 'amber', sub: byCat.length ? amountFmt.format(byCat[0][1] / 100) + ' ر.س. · ' + Math.round(byCat[0][1] / total * 100) + '% من المصروفات' : '' },
+        { label: 'أكبر بند', value: largest ? largest.amount : 0, tone: 'gold', sub: largest ? largest.ref : 'لا يوجد' },
+        { label: 'متوسط الصرف اليومي', value: Math.round(total / days / 100) * 100, tone: 'blue', sub: 'على ' + num(days) + ' يومًا' },
+        fromCustody ? { label: 'من عُهدة المدرب', value: fromCustody, tone: 'blue', sub: Math.round(fromCustody / total * 100) + '% من المصروفات' } : null,
+        { label: 'التزامات غير مدفوعة', value: dueTotal, tone: dueTotal ? 'amber' : 'green', sub: dueList.length ? num(dueList.length) + ' بند بانتظار الدفع' : 'لا توجد' }
+      ], 'fcards-expenses');
       const canManage = !model.missing.includes('الالتزامات المستحقة');
-      const dueTable = dueRows.length ? '<div class="table-wrap super-table" role="region" aria-label="الالتزامات" tabindex="0"><table class="t"><thead><tr><th scope="col">عن شهر</th><th scope="col">البيان</th>' +
-        '<th scope="col">الفئة</th><th scope="col">المبلغ</th><th scope="col">الحالة</th><th scope="col">إجراء</th></tr></thead><tbody>' + dueRows.map(row =>
-          '<tr><td>' + escape(D.monthName(row.report_month.slice(0, 7))) + '</td><td>' + escape(row.description) + '</td><td>' + escape(F.categoryName(row.category)) +
-          '</td><td><bdi>' + escape(sar(F.cents(row.amount))) + '</bdi></td><td>' + (row.status === 'due' ? '<span class="st st-warn">لم يُدفع</span>'
-            : '<span class="st st-ok">مدفوع</span> <small class="muted"><bdi>' + escape(row.paid_on) + '</bdi></small>') + '</td><td>' + (!canManage ? '—' : row.status === 'due'
+      const dueTable = dueRows.length ? '<div class="ftable-wrap" role="region" aria-label="الالتزامات" tabindex="0"><table class="ftable"><thead><tr><th scope="col">عن شهر</th><th scope="col">البيان</th>' +
+        '<th scope="col">الفئة</th><th scope="col">الحالة</th><th scope="col" class="fnum">المبلغ <small>ر.س.</small></th><th scope="col">إجراء</th></tr></thead><tbody>' + dueRows.map(row =>
+          '<tr' + (row.status === 'due' ? ' class="frow-due"' : '') + '><td><b>' + escape(D.monthName(row.report_month.slice(0, 7))) + '</b></td><td class="fdesc"><b>' + escape(row.description) + '</b></td><td>' + catChip(row.category) +
+          '</td><td>' + (row.status === 'due' ? '<span class="st st-warn">لم يُدفع</span>' : '<span class="st st-ok">مدفوع</span><small class="fsub">' + escape(fmt(row.paid_on)) + '</small>') +
+          '</td><td class="fnum">' + amount(F.cents(row.amount)) + '</td><td>' + (!canManage ? '—' : row.status === 'due'
             ? '<button class="btn btn-gold btn-sm" type="button" data-super-fin-pay="' + escape(row.id) + '">تم الدفع</button>'
             : '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-unpay="' + escape(row.id) + '">لم يُدفع</button>') + '</td></tr>').join('') +
         '</tbody></table></div>' : empty('لا توجد التزامات مسجّلة.');
-      const obligations = card('الالتزامات (الإيجار وغيره)', (canManage ? '<div class="super-tools"><button class="btn btn-gold btn-sm" type="button" data-super-fin-obligation>إضافة التزام</button></div>' : '') +
-        dueTable + '<p class="super-note">الالتزام لا يُخصم من الصندوق حتى تضغط «تم الدفع» وتحدّد تاريخ الدفع؛ عندها يدخل في مصروفات الشهر الذي دُفع فيه.</p>');
-      return header + '<div class="super-fin-summary">' + kpis(metrics, 'super-fin-kpis') + '</div>' +
+      const obligations = '<section class="card"><div class="fcard-head"><h3>الالتزامات (الإيجار وغيره)</h3>' +
+        (canManage ? '<button class="btn btn-gold btn-sm" type="button" data-super-fin-obligation>إضافة التزام</button>' : '') + '</div>' +
+        dueTable + '<p class="super-note">الالتزام لا يُخصم من الصندوق حتى تضغط «تم الدفع» وتحدّد تاريخ الدفع؛ عندها يدخل في مصروفات الشهر الذي دُفع فيه.</p></section>';
+      const ledger = expenseLedger(paid);
+      return header + cards +
+        '<div class="super-section">' + card('توزيع المصروفات', categorySplit(paid)) + '</div>' +
         '<div class="super-section">' + obligations + '</div>' +
-        (chartRows.length ? '<div class="super-section">' + card('المصروفات حسب الفئة', chart(chartRows, false, true)) + '</div>' : '') +
-        '<div class="super-section">' + ledger + '</div>';
+        '<div class="super-section">' + card('سجل المصروفات المدفوعة', ledger) + '</div>';
     }
 
-    /* ---------- العُهدة ---------- */
     function financeCustody(data) {
       state.output = null;
       const model = data.model;
@@ -633,15 +766,15 @@
         const rows = box.timeline.map(step => {
           const confirm = step.kind === 'expense' ? '<span class="st st-off">مصروف</span>' : step.row.confirmed_at
             ? '<span class="st st-ok">مؤكَّد</span>' : '<button class="btn btn-gold btn-sm" type="button" data-super-fin-confirm="' + escape(step.row.id) + '">تأكيد الاستلام</button>';
-          return '<tr><td><bdi>' + escape(step.day) + '</bdi></td><td>' + escape(step.label) + (step.row.note ? '<br><small class="muted">' + escape(step.row.note) + '</small>' : '') +
-            '</td><td>' + signed(step.delta) + '</td><td>' + signed(step.balance, 'fin-strong') + '</td><td>' + confirm + '</td></tr>';
+          return '<tr><td>' + dayCell(step.day) + '</td><td class="fdesc"><b>' + escape(step.label) + '</b>' + (step.row.note ? '<small>' + escape(step.row.note) + '</small>' : '') +
+            '</td><td class="fnum">' + amount(step.delta) + '</td><td class="fnum fstrong">' + amount(step.balance) + '</td><td>' + confirm + '</td></tr>';
         }).join('');
         return '<div class="super-section">' + card('عُهدة ' + escape(coach?.full_name || 'المدرب'),
-          kpis([['الرصيد المتبقي مع المدرب', sar(box.balance), box.balance < 0 ? colors[4] : colors[0], box.balance < 0 ? 'صرف أكثر مما استلم' : ''],
-            ['إجمالي المستلم', sar(box.received), colors[1]], ['المصروف من العُهدة', sar(box.spent), colors[4]],
-            ['المُعاد للإدارة', sar(box.returned), colors[2], box.pending ? num(box.pending) + ' حركة بانتظار التأكيد' : '']], 'super-fin-kpis') +
-          '<div class="table-wrap super-table" role="region" aria-label="حركات العهدة" tabindex="0"><table class="t"><thead><tr><th scope="col">التاريخ</th><th scope="col">الحركة</th>' +
-          '<th scope="col">المبلغ</th><th scope="col">الرصيد بعدها</th><th scope="col">الحالة</th></tr></thead><tbody>' + rows + '</tbody></table></div>') + '</div>';
+          finCards([{ label: 'الرصيد المتبقي مع المدرب', value: box.balance, tone: box.balance < 0 ? 'red' : 'gold', hero: true, sub: box.balance < 0 ? 'صرف أكثر مما استلم' : '' },
+            { label: 'إجمالي المستلم', value: box.received, tone: 'green' }, { label: 'المصروف من العُهدة', value: box.spent, tone: 'red' },
+            { label: 'المُعاد للإدارة', value: box.returned, tone: 'blue', sub: box.pending ? num(box.pending) + ' حركة بانتظار التأكيد' : '' }]) +
+          '<div class="ftable-wrap" role="region" aria-label="حركات العهدة" tabindex="0"><table class="ftable"><thead><tr><th scope="col">التاريخ</th><th scope="col">الحركة</th>' +
+          '<th scope="col" class="fnum">المبلغ</th><th scope="col" class="fnum">الرصيد بعدها</th><th scope="col">الحالة</th></tr></thead><tbody>' + rows + '</tbody></table></div>') + '</div>';
       }).join('');
     }
 
@@ -888,6 +1021,11 @@
         load(control.dataset.superTab);
       }
       if (control.hasAttribute('data-super-refresh')) load();
+      if (control.hasAttribute('data-super-exp-cat') && state.tab === 'finance') {
+        state.exp.cat = control.dataset.superExpCat;
+        render();
+        return;
+      }
       if (control.dataset.superFinMonth && state.tab === 'finance') {
         const value = control.dataset.superFinMonth;
         if (value === 'all') periodSelection.mode = 'all';
@@ -964,6 +1102,14 @@
           status: String(values.get('status') || ''), group: String(values.get('group') || '') };
         state.page.finance = 0;
         render();
+      }
+      if (form.matches('[data-super-exp-filter]')) {
+        event.preventDefault();
+        const values = new FormData(form);
+        state.exp.q = String(values.get('q') || '').trim();
+        state.exp.sort = values.get('sort') === 'amount' ? 'amount' : 'date';
+        render();
+        return;
       }
       if (form.matches('[data-super-period]')) {
         event.preventDefault();
