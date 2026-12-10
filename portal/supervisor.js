@@ -371,6 +371,53 @@
         ') ستظهر بعد تحديث قاعدة البيانات.</p>' : '';
     }
 
+    // مبلغ بلا عملة بأرقام متراصفة: 3,645 أو −1,588 (العملة مذكورة مرة واحدة في رأس الجدول)
+    const amountFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+    function amount(cents, { zero = '—', sign = true } = {}) {
+      const value = Math.round(Number(cents) || 0) / 100;
+      if (!value) return '<bdi class="amt amt-zero">' + zero + '</bdi>';
+      const abs = Math.abs(value);
+      const text = Number.isInteger(abs) ? amountFmt.format(abs) : abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return '<bdi class="amt' + (value < 0 ? ' amt-neg' : '') + '" dir="ltr">' + (value < 0 && sign ? '−' : '') + text + '</bdi>';
+    }
+    // شارة التغيّر: الأخضر دائمًا «تحسّن» (زيادة إيراد أو نقص مصروف)، والأحمر «تراجع»
+    function changeBadge(value, before, isExpense) {
+      if (before == null || value == null) return '';
+      if (!before && !value) return '';
+      if (!before) return '<span class="chg chg-new">جديد</span>';
+      const pct = Math.round((value - before) / Math.abs(before) * 100);
+      if (!pct) return '<span class="chg chg-flat">ثابت</span>';
+      const good = isExpense ? pct < 0 : pct > 0;
+      return '<span class="chg ' + (good ? 'chg-good' : 'chg-bad') + '" title="' + (good ? 'تحسّن' : 'تراجع') + '"><b aria-hidden="true">' + (pct > 0 ? '▲' : '▼') + '</b><bdi dir="ltr">' + num(Math.abs(pct)) + '%</bdi></span>';
+    }
+    function statementTable(lines, prev, label, prevLabel, cur) {
+      const cols = prev ? 4 : 2;
+      const expenseTotal = cur.expenses || 0;
+      const rows = lines.map(([name, value, before, kind]) => {
+        if (kind === 'head') {
+          const tone = name.includes('الإيرادات') ? 'in' : 'out';
+          return '<tr class="stmt-section stmt-' + tone + '"><th scope="rowgroup" colspan="' + cols + '"><span>' + name + '</span></th></tr>';
+        }
+        const isExpense = kind.includes('expense');
+        const classes = ['stmt-row', ...kind.split(' ').filter(Boolean).map(k => 'stmt-' + k)];
+        let title = escape(name);
+        if (kind === 'expense' && expenseTotal && value) {
+          const share = Math.max(1, Math.round(value / expenseTotal * 100));
+          title += '<span class="stmt-share"><i style="--w:' + share + '%"></i><small><bdi dir="ltr">' + share + '%</bdi> من المصروفات</small></span>';
+        }
+        if (kind.includes('net')) {
+          title += value < 0 ? ' <span class="st st-bad">عجز</span>' : value > 0 ? ' <span class="st st-ok">فائض</span>' : '';
+        }
+        const showSign = !isExpense;
+        return '<tr class="' + classes.join(' ') + '"><th scope="row">' + title + '</th><td>' + amount(value, { sign: showSign }) + '</td>' +
+          (prev ? '<td class="stmt-prev">' + amount(before, { sign: showSign }) + '</td><td class="stmt-chg">' + (kind.includes('muted') || kind.includes('nobadge') ? '' : changeBadge(value, before, isExpense)) + '</td>' : '') + '</tr>';
+      }).join('');
+      return '<div class="stmt-wrap' + (prev ? ' has-prev' : '') + '" role="region" aria-label="قائمة الدخل" tabindex="0"><table class="stmt"><thead><tr><th scope="col">البند</th>' +
+        '<th scope="col">' + escape(label) + '<small>ريال سعودي</small></th>' +
+        (prev ? '<th scope="col" class="stmt-prev">' + escape(prevLabel) + '<small>للمقارنة</small></th><th scope="col" class="stmt-chg">التغيّر</th>' : '') +
+        '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+    }
+
     /* ---------- الملخص الشهري: قائمة دخل برصيد متراكم ---------- */
     function financeStatement(data) {
       const model = data.model, period = data.period;
@@ -399,25 +446,13 @@
         ['المصروفات المدفوعة', null, null, 'head'],
         ...categoriesUsed.map(key => [F.categoryName(key), cur.expenseByCategory.get(key) || 0, prev ? prev.expenseByCategory.get(key) || 0 : null, 'expense']),
         line('إجمالي المصروفات', 'expenses', 'total expense'),
-        line('صافي التشغيل', 'net', 'total strong'),
-        line('التمويل والدعم', 'funding'),
+        line('صافي التشغيل', 'net', 'total strong net'),
+        line('التمويل والدعم', 'funding', 'nobadge'),
         line('رصيد آخر الفترة', 'closing', 'total strong gold'),
         line('مستحقات غير مدفوعة بنهاية الفترة', 'outstanding', 'muted')
       ];
-      const body = lines.map(([name, value, before, kind]) => {
-        if (kind === 'head') return '<tr class="fin-head"><th scope="rowgroup" colspan="' + (prev ? 4 : 2) + '">' + name + '</th></tr>';
-        const isExpense = kind.includes('expense');
-        const show = v => v == null ? '—' : signed(isExpense ? -v : v);
-        let change = '—';
-        if (prev && before != null && value != null && before !== 0) {
-          const pctValue = Math.round((value - before) / Math.abs(before) * 100);
-          change = '<bdi class="' + ((isExpense ? -pctValue : pctValue) < 0 ? 'fin-neg' : 'fin-pos') + '">' + (pctValue > 0 ? '+' : '') + num(pctValue) + '%</bdi>';
-        }
-        return '<tr class="fin-' + kind.split(' ').join(' fin-') + '"><th scope="row">' + name + '</th><td>' + show(value) + '</td>' +
-          (prev ? '<td>' + show(before) + '</td><td>' + change + '</td>' : '') + '</tr>';
-      }).join('');
-      const statement = '<div class="table-wrap fin-statement" role="region" aria-label="قائمة الدخل" tabindex="0"><table class="t"><thead><tr><th scope="col">البند</th>' +
-        '<th scope="col">' + escape(label) + '</th>' + (prev ? '<th scope="col">الفترة السابقة</th><th scope="col">التغيّر</th>' : '') + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+      const prevLabel = prev ? (prevList.length === 1 ? D.monthName(prevList[0]) : D.monthName(prevList[0]) + ' – ' + D.monthName(prevList[prevList.length - 1])) : '';
+      const statement = statementTable(lines, prev, label, prevLabel, cur);
       state.output = {
         title: 'الملخص المالي · ' + period.label, moneyColumn: undefined,
         columns: ['البند', label, ...(prev ? ['الفترة السابقة'] : [])],
