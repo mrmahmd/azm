@@ -98,21 +98,22 @@
     /* ---------- البيانات ---------- */
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
-      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids, expenseSet, manageSet] = await Promise.all([
+      const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids, expenseSet, manageSet, priceSet] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id, group_id)').order('created_at', { ascending: false }),
         sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date, subscription_freezes(id, start_date, end_date))').neq('status', 'archived').order('full_name'),
         sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status, excuse, excuse_at)').gte('date', since).order('date', { ascending: false }),
         sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
         sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
-        sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
+        sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, source, pay_method, note, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
           .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false }),
         sb.from('profiles').select('id, full_name').eq('role', 'coach').eq('status', 'active').order('full_name'),
         sb.from('settings').select('value').eq('key', 'academy_start').maybeSingle(),
         sb.from('settings').select('value').eq('key', 'registrar_coaches').maybeSingle(),
         sb.rpc('coach_order_kids'),
         expenses && profile.role === 'coach' ? sb.from('settings').select('value').eq('key', 'expense_coaches').maybeSingle() : { data: null },
-        sb.rpc('can_manage_players')
+        sb.rpc('can_manage_players'),
+        sb.from('settings').select('value').eq('key', 'uniform_price').maybeSingle()
       ]);
       // إدارة لاعبين الأكاديمية كلها (شادي، إعداد player_managers): القائمة من دالة بتشوف كل المجموعات
       const canManage = !manageSet.error && manageSet.data === true;
@@ -152,7 +153,8 @@
         canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, kidNames, items,
         canViewExpenses: Array.isArray(expenseSet.data?.value) && expenseSet.data.value.includes(profile.id),
         sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data,
-        canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [] };
+        canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [],
+        uniformPrice: Number(priceSet && !priceSet.error && priceSet.data ? priceSet.data.value : 99) || 99 };
     }
 
     const captain = captainName;
@@ -373,7 +375,7 @@
       return '<section class="c-block"><h3>مبيعات الزي</h3><div class="kpis coach-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + money(monthTotal) + '</b><span>هذا الشهر</span></div>' +
         '<div class="kpi" style="--c:var(--green)"><b>' + money(total) + '</b><span>الإجمالي · ' + rows.length + ' قطعة</span></div></div>' +
         (rows.length ? '<div class="table-wrap"><table class="t c-table"><thead><tr><th>تاريخ التأكيد</th><th>رقم الطلب</th><th>اللاعب</th><th>المقاس</th><th>الحالة</th><th>المبلغ</th></tr></thead><tbody>' +
-          rows.map(u => '<tr><td>' + (u.confirmed_at ? U.fmt(u.confirmed_at.slice(0, 10)) : '—') + '</td><td class="num">' + esc(u.order_no) + '</td><td>' + esc(u.player?.full_name || '') + '</td><td dir="ltr">' + esc(u.size) + '</td><td>' + (u.status === 'delivered' ? 'سُلِّم' : 'بانتظار التسليم') + '</td><td class="num">' + money(u.amount) + '</td></tr>').join('') +
+          rows.map(u => '<tr><td>' + (u.confirmed_at ? U.fmt(u.confirmed_at.slice(0, 10)) : '—') + '</td><td class="num">' + esc(u.order_no || 'بيع مباشر') + '</td><td>' + esc(u.player?.full_name || '') + '</td><td dir="ltr">' + esc(u.size) + '</td><td>' + (u.status === 'delivered' ? 'سُلِّم' : 'بانتظار التسليم') + '</td><td class="num">' + money(u.amount) + '</td></tr>').join('') +
           '</tbody><tfoot><tr><td colspan="5">الإجمالي</td><td class="num">' + money(total) + '</td></tr></tfoot></table></div>' : '<p class="empty">لا يوجد زي مؤكَّد بعد.</p>') + '</section>';
     }
 
@@ -527,23 +529,161 @@
 
     /* ---------- الزي: المؤكد من الدعم الفني، والمدرب يسلّمه في الملعب ---------- */
     const UNI_SIZES = ['XXXS', 'XXS', 'XS', 'S', 'M'];
+    const PAY = { cash: 'نقدًا', card: 'شبكة (مدى/بطاقة)', transfer: 'تحويل بنكي', salla: 'سلة' };
+    // رقم الطلب أو «بيع مباشر» لما الكابتن يسجّل الزي من غير طلب سلة
+    function uniRef(u) { return u.order_no ? 'طلب ' + u.order_no : 'بيع مباشر' + (u.pay_method ? ' · ' + (PAY[u.pay_method] || '') : ''); }
     function viewUniforms(d) {
+      if (d.canManage && st.uniPick) return viewUniPick(d);
       const all = d.uniforms, waiting = all.filter(u => u.status === 'confirmed'), done = all.filter(u => u.status === 'delivered');
-      const f = st.uni || 'confirmed', list = f === 'all' ? all : all.filter(u => u.status === f);
-      const revenue = all.reduce((s, u) => s + Number(u.amount || 0), 0);
+      const f = st.uni || 'confirmed', list = f === 'all' ? all : f === 'academy' ? all.filter(u => u.source === 'academy') : all.filter(u => u.status === f);
+      const revenue = all.reduce((s, u) => s + Number(u.amount || 0), 0), direct = all.filter(u => u.source === 'academy');
       const g = id => (d.allGroups.find(x => x.id === id) || {}).name || 'بدون مجموعة';
-      return '<h2 class="page-title">الزي الرياضي</h2><p class="muted" style="margin-bottom:12px">الطلبات التي أكّدها الدعم الفني. سلّم كل لاعب الزي بالمقاس المدوَّن، ثم اضغط «تم التسليم».</p>' +
+      return '<div class="page-head"><h2 class="page-title">الزي الرياضي</h2>' + (d.canManage && !preview ? '<button type="button" class="btn btn-gold" data-uni-pick="open">＋ تسجيل زي مُباع</button>' : '') + '</div>' +
+        '<p class="muted" style="margin-bottom:12px">' + (d.canManage ? 'جميع قطع الزي المؤكَّدة في الأكاديمية. سجّل من اشترى الزي مباشرة من «تسجيل زي مُباع»، فيُضاف تلقائيًا إلى إيرادات الزي.' : 'الطلبات التي أكّدها الدعم الفني. سلّم كل لاعب الزي بالمقاس المدوَّن، ثم اضغط «تم التسليم».') + '</p>' +
         '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + waiting.length + '</b><span>بانتظار التسليم</span></div><div class="kpi" style="--c:var(--green)"><b>' + done.length + '</b><span>سُلِّم</span></div>' +
         '<div class="kpi" style="--c:var(--blue)"><b>' + money(revenue) + '</b><span>إيراد الزي (' + all.length + ' قطعة)</span></div></div>' +
         (waiting.length ? '<section class="c-block"><h3>جهّز هذه المقاسات</h3><div class="uni-prep">' + UNI_SIZES.map(sz => { const n = waiting.filter(u => u.size === sz).length; return '<span class="' + (n ? 'on' : '') + '"><b dir="ltr">' + sz + '</b><em>× ' + n + '</em></span>'; }).join('') + '</div></section>' : '') +
-        '<div class="chips" style="margin:16px 0 12px">' + [['confirmed', 'بانتظار التسليم', waiting.length], ['delivered', 'سُلِّم', done.length], ['all', 'الكل', all.length]].map(([k, l, n]) =>
+        '<div class="chips" style="margin:16px 0 12px">' + [['confirmed', 'بانتظار التسليم', waiting.length], ['delivered', 'سُلِّم', done.length]].concat(direct.length ? [['academy', 'بيع مباشر', direct.length]] : []).concat([['all', 'الكل', all.length]]).map(([k, l, n]) =>
           '<button type="button" data-uni-filter="' + k + '"' + (f === k ? ' class="on"' : '') + '>' + l + ' ' + n + '</button>').join('') + '</div>' +
         (list.length ? '<div class="c-list">' + list.map(u => '<article class="c-card"><div class="c-head"><span class="uni-size-big" dir="ltr">' + esc(u.size) + '</span><div><h3>' + esc(u.player?.full_name || '—') + '</h3>' +
           '<p class="muted">' + esc(g(u.player?.group_id)) + ' · ولي الأمر ' + esc(u.parent?.full_name || '—') + ' · <span class="num" dir="ltr">' + esc(u.parent?.phone || u.parent?.username || '—') + '</span></p></div>' +
           badge(u.status === 'delivered' ? 'سُلِّم' : 'مؤكد', u.status === 'delivered' ? 'ok' : 'info') + '</div>' +
-          '<p class="muted">رقم الطلب <b class="num">' + esc(u.order_no) + '</b> · المقاس <b>' + esc(u.size) + '</b> · تأكّد في ' + (u.confirmed_at ? U.fmt(u.confirmed_at.slice(0, 10)) : '—') + (u.delivered_at ? ' · سُلِّم في ' + U.fmt(u.delivered_at.slice(0, 10)) : '') + '</p>' +
-          '<div class="prow-actions">' + (u.status === 'confirmed' ? '<button type="button" class="btn btn-gold btn-sm" data-uni-deliver="' + u.id + ':1">✓ تم التسليم</button>' : '<button type="button" class="btn btn-ghost btn-sm" data-uni-deliver="' + u.id + ':0">إلغاء التسليم</button>') + '</div></article>').join('') + '</div>'
+          '<p class="muted">' + esc(uniRef(u)) + ' · المقاس <b>' + esc(u.size) + '</b> · ' + money(u.amount) + ' · ' + (u.source === 'academy' ? 'سُجّل في ' : 'تأكّد في ') + (u.confirmed_at ? U.fmt(u.confirmed_at.slice(0, 10)) : '—') + (u.delivered_at ? ' · سُلِّم في ' + U.fmt(u.delivered_at.slice(0, 10)) : '') + (u.note ? ' · ' + esc(u.note) : '') + '</p>' +
+          '<div class="prow-actions">' + (u.status === 'confirmed' ? '<button type="button" class="btn btn-gold btn-sm" data-uni-deliver="' + u.id + ':1">✓ تم التسليم</button>' : '<button type="button" class="btn btn-ghost btn-sm" data-uni-deliver="' + u.id + ':0">إلغاء التسليم</button>') +
+          (d.canManage && u.source === 'academy' && !preview ? '<button type="button" class="btn btn-ghost btn-sm" data-uni-cancel="' + u.id + '">حذف التسجيل</button>' : '') + '</div></article>').join('') + '</div>'
           : '<p class="empty">' + (f === 'confirmed' ? 'لا يوجد زي بانتظار التسليم 👌' : 'لا توجد طلبات هنا.') + '</p>');
+    }
+
+    /* ---------- تسجيل زي مُباع (مدير اللاعبين): يختار اللاعبين والمقاس، والمنصة تسجّلها في إيرادات الزي ---------- */
+    function uniPickState(d) {
+      return st.uniPick || (st.uniPick = { sel: {}, q: '', group: '', hideOwned: false, day: today(), method: 'cash', amount: d.uniformPrice, delivered: true, order: '', note: '' });
+    }
+    function uniPickPlayers(d) {
+      const owned = new Map();
+      for (const u of d.uniforms) owned.set(u.player_id, (owned.get(u.player_id) || []).concat(u.size));
+      const order = gid => { const g = d.allGroups.find(x => x.id === gid); return g ? (parseInt(g.name.match(/\d+/)) || 0) : 999; };
+      return (d.manage || []).filter(p => p.status === 'active')
+        .map(p => Object.assign({}, p, { owned: owned.get(p.id) || [] }))
+        .sort((a, b) => order(a.group_id) - order(b.group_id) || a.full_name.localeCompare(b.full_name, 'ar'));
+    }
+    function viewUniPick(d) {
+      if (!d.manage) return '<h2 class="page-title">تسجيل زي مُباع</h2><p class="empty">تعذّر تحميل قائمة اللاعبين. اضغط «تحديث».</p>';
+      const s = uniPickState(d), players = uniPickPlayers(d);
+      const groups = d.allGroups.slice().sort((a, b) => (parseInt(a.name.match(/\d+/)) || 0) - (parseInt(b.name.match(/\d+/)) || 0));
+      const minDay = addDaysIso(today(), -90);
+      return '<div class="page-head"><h2 class="page-title">تسجيل زي مُباع</h2><button type="button" class="btn btn-ghost btn-sm" data-uni-pick="close">رجوع</button></div>' +
+        '<p class="muted" style="margin-bottom:12px">حدّد كل لاعب اشترى الزي واختر مقاسه. عند الحفظ تُسجَّل كل قطعة باسم اللاعب ووليّ أمره، وتُضاف تلقائيًا إلى «مبيعات الزي» في المالية بتاريخ الشراء.</p>' +
+        '<section class="c-block uni-pick-settings"><h3>بيانات البيع</h3><div class="uni-pick-grid">' +
+          '<div class="field"><label for="up-day">تاريخ الشراء</label><input id="up-day" data-up="day" type="date" min="' + minDay + '" max="' + today() + '" value="' + esc(s.day) + '"></div>' +
+          '<div class="field"><label for="up-method">طريقة الدفع</label><select id="up-method" data-up="method">' + Object.entries(PAY).map(([k, l]) => '<option value="' + k + '"' + (s.method === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+          '<div class="field"><label for="up-amount">سعر القطعة (ريال)</label><input id="up-amount" data-up="amount" type="number" min="0" max="10000" step="1" inputmode="numeric" value="' + esc(String(s.amount)) + '"></div>' +
+          '<div class="field" data-up-orderbox' + (s.method === 'salla' ? '' : ' hidden') + '><label for="up-order">رقم طلب سلة (اختياري)</label><input id="up-order" data-up="order" inputmode="numeric" dir="ltr" maxlength="24" value="' + esc(s.order) + '"></div>' +
+          '<div class="field uni-pick-note"><label for="up-note">ملاحظة (اختياري)</label><input id="up-note" data-up="note" maxlength="200" placeholder="مثال: دفع لي نقدًا في الملعب" value="' + esc(s.note) + '"></div></div>' +
+          '<label class="c-check"><input type="checkbox" data-up="delivered"' + (s.delivered ? ' checked' : '') + '> سُلِّم الزي للاعبين الآن</label></section>' +
+        '<div class="c-filters uni-pick-filters"><input type="search" data-up="q" placeholder="ابحث باسم اللاعب أو وليّ الأمر أو الجوال" value="' + esc(s.q) + '">' +
+        '<select data-up="group" aria-label="المجموعة"><option value="">كل المجموعات</option>' + groups.map(g => '<option value="' + g.id + '"' + (s.group === g.id ? ' selected' : '') + '>' + esc(groupLabel(g.id, true)) + '</option>').join('') + '<option value="none"' + (s.group === 'none' ? ' selected' : '') + '>بدون مجموعة</option></select>' +
+        '<label class="c-check"><input type="checkbox" data-up="hideOwned"' + (s.hideOwned ? ' checked' : '') + '> إخفاء من لديه زي</label></div>' +
+        '<div class="uni-pick-tools"><span class="muted" data-up-count></span><button type="button" class="btn btn-ghost btn-sm" data-up-clear>إلغاء التحديد</button></div>' +
+        '<div class="uni-pick-list">' + players.map(p => {
+          const sz = s.sel[p.id], on = sz !== undefined;
+          return '<div class="uni-pick-row' + (on ? ' on' : '') + '" data-pid="' + p.id + '" data-group="' + (p.group_id || 'none') + '" data-owned="' + (p.owned.length ? 1 : 0) + '" data-text="' + esc(norm([p.full_name, p.parent?.full_name, p.parent?.phone, p.member_no].join(' '))) + '">' +
+            '<label class="uni-pick-main"><input type="checkbox"' + (on ? ' checked' : '') + ' aria-label="' + esc(p.full_name) + '"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span>' +
+            '<span class="uni-pick-who"><b>' + esc(p.full_name) + '</b><small>' + esc([p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة', ageText(p.birth_date), p.parent?.full_name].filter(Boolean).join(' · ')) + '</small></span>' +
+            (p.owned.length ? '<em class="uni-owned" title="لديه زي مسجّل">لديه زي ' + esc(p.owned.join('، ')) + '</em>' : '') + '</label>' +
+            '<div class="uni-pick-sizes" role="radiogroup" aria-label="مقاس ' + esc(p.full_name) + '"><span>المقاس</span>' + UNI_SIZES.map(z => '<button type="button" role="radio" dir="ltr" data-size="' + z + '" aria-checked="' + (sz === z) + '"' + (sz === z ? ' class="on"' : '') + '>' + z + '</button>').join('') + '</div></div>';
+        }).join('') + '<p class="empty" data-up-empty hidden>لا يوجد لاعبون بهذا البحث.</p></div>' +
+        '<div class="uni-pick-panel"><div class="uni-pick-total"><div data-up-sum aria-live="polite"></div><button type="button" class="btn btn-gold" data-uni-save>حفظ وتسجيل في الإيرادات</button></div>' +
+          '<p class="form-error" role="alert" data-up-err></p></div>';
+    }
+    // التحديث في مكانه من غير إعادة رسم الصفحة، عشان البحث والتمرير ما يضيعوش
+    function wireUniPick() {
+      const s = st.uniPick, box = root.querySelector('.uni-pick-list');
+      if (!s || !box) return;
+      const rows = [...box.querySelectorAll('.uni-pick-row')];
+      const refresh = () => {
+        const needle = norm(s.q);
+        let shown = 0;
+        for (const r of rows) {
+          const vis = r.classList.contains('on') || ((!s.group || r.dataset.group === s.group) && (!s.hideOwned || r.dataset.owned !== '1') && (!needle || r.dataset.text.includes(needle)));
+          r.hidden = !vis; if (vis) shown++;
+        }
+        box.querySelector('[data-up-empty]').hidden = shown > 0;
+        const ids = Object.keys(s.sel), price = Number(s.amount) || 0, missing = ids.filter(id => !s.sel[id]).length;
+        root.querySelector('[data-up-count]').textContent = 'المحدَّد: ' + ids.length + ' لاعب' + (missing ? ' · ' + missing + ' بدون مقاس' : '');
+        root.querySelector('[data-up-sum]').innerHTML = ids.length ? '<b class="num">' + ids.length + '</b> قطعة × <b class="num">' + numFmt.format(price) + '</b> = <strong class="num">' + money(ids.length * price) + '</strong>' : '<span class="muted">لم تحدّد أي لاعب بعد.</span>';
+        root.querySelector('[data-up-orderbox]').hidden = s.method !== 'salla';
+      };
+      box.addEventListener('change', e => {
+        const cb = e.target.closest('.uni-pick-main input'); if (!cb) return;
+        const row = cb.closest('.uni-pick-row'), id = row.dataset.pid;
+        if (cb.checked) s.sel[id] = s.sel[id] || ''; else delete s.sel[id];
+        row.classList.toggle('on', cb.checked);
+        if (!cb.checked) row.querySelectorAll('[data-size]').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-checked', 'false'); });
+        row.classList.remove('bad'); refresh();
+      });
+      box.addEventListener('click', e => {
+        const b = e.target.closest('[data-size]'); if (!b) return;
+        const row = b.closest('.uni-pick-row');
+        s.sel[row.dataset.pid] = b.dataset.size;
+        row.querySelectorAll('[data-size]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+        row.classList.remove('bad'); refresh();
+      });
+      root.querySelectorAll('[data-up]').forEach(el => el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        s[el.dataset.up] = el.type === 'checkbox' ? el.checked : el.value; refresh();
+      }));
+      root.querySelector('[data-up-clear]').addEventListener('click', () => {
+        s.sel = {}; rows.forEach(r => { r.classList.remove('on', 'bad'); r.querySelector('.uni-pick-main input').checked = false; r.querySelectorAll('[data-size]').forEach(x => { x.classList.remove('on'); x.setAttribute('aria-checked', 'false'); }); });
+        refresh();
+      });
+      refresh();
+    }
+    const UNI_ERR = { month_closed: 'هذا الشهر مُقفَل ماليًا. اختر تاريخًا في شهر مفتوح أو اطلب من المسؤول فتحه.', invalid_day: 'تاريخ الشراء يجب ألا يكون في المستقبل ولا أقدم من 90 يومًا.',
+      invalid_amount: 'سعر القطعة غير صحيح.', invalid_order: 'رقم طلب سلة يتكوّن من أرقام فقط (3 أرقام على الأقل).', order_used: 'رقم طلب سلة هذا مسجّل لوليّ أمر آخر.',
+      duplicate: 'رقم الطلب مسجّل لأحد اللاعبين المحدَّدين من قبل.', invalid_player: 'أحد اللاعبين المحدَّدين لم يعد نشطًا. حدّث الصفحة وأعد المحاولة.', invalid_size: 'اختر مقاسًا صحيحًا لكل لاعب.', invalid_items: 'راجع اللاعبين المحدَّدين.', invalid_method: 'اختر طريقة الدفع.' };
+    function uniSave(btn) {
+      const s = st.uniPick, d = st.data, err = root.querySelector('[data-up-err]');
+      err.textContent = '';
+      const ids = Object.keys(s.sel), missing = ids.filter(id => !s.sel[id]);
+      if (!ids.length) { err.textContent = 'حدّد لاعبًا واحدًا على الأقل.'; return; }
+      if (missing.length) {
+        missing.forEach(id => { const r = root.querySelector('.uni-pick-row[data-pid="' + id + '"]'); if (r) r.classList.add('bad'); });
+        const first = root.querySelector('.uni-pick-row.bad'); if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        err.textContent = 'اختر المقاس لـ ' + missing.length + ' لاعب (معلَّمين بالأحمر).'; return;
+      }
+      const price = Number(U.toDigits(String(s.amount)));
+      if (!Number.isFinite(price) || price < 0 || price > 10000 || String(s.amount).trim() === '') { err.textContent = UNI_ERR.invalid_amount; return; }
+      if (!s.day || s.day > today()) { err.textContent = UNI_ERR.invalid_day; return; }
+      const names = new Map((d.manage || []).map(p => [p.id, p.full_name]));
+      const sizes = UNI_SIZES.map(z => [z, ids.filter(id => s.sel[id] === z).length]).filter(x => x[1]).map(x => x[0] + ' × ' + x[1]).join(' · ');
+      const m = U.modal('<h3>تأكيد تسجيل الزي</h3><p class="muted">ستُسجَّل <b>' + ids.length + '</b> قطعة بإجمالي <b>' + money(ids.length * price) + '</b> في إيرادات الزي بتاريخ ' + esc(fullDate(s.day)) + ' (' + esc(PAY[s.method]) + ')' + (s.delivered ? '، ومسلَّمة للاعبين' : '، بانتظار التسليم') + '.</p>' +
+        '<div class="uni-confirm-list">' + ids.map(id => '<span><b dir="ltr">' + esc(s.sel[id]) + '</b> ' + esc(names.get(id) || '') + '</span>').join('') + '</div>' +
+        '<p class="hint">المقاسات: <span dir="ltr">' + esc(sizes) + '</span></p>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>تأكيد وحفظ</button><button class="btn btn-ghost btn-block" type="button" data-close>رجوع</button></div>');
+      m.querySelector('[data-ok]').addEventListener('click', async function () {
+        const mErr = m.querySelector('.form-error');
+        U.busy(this, true, 'جاري التسجيل…');
+        const res = await sb.rpc('manage_uniform_record', { p_items: ids.map(id => ({ player: id, size: s.sel[id] })), p_method: s.method, p_day: s.day, p_delivered: !!s.delivered,
+          p_amount: price, p_order: s.method === 'salla' && s.order.trim() ? s.order.trim() : null, p_note: s.note.trim() || null });
+        U.busy(this, false);
+        if (res.error) { console.error(res.error); mErr.textContent = manageError(res.error); return; }
+        if (res.data !== 'ok') { mErr.textContent = UNI_ERR[res.data] || 'تعذّر الحفظ.'; return; }
+        U.closeModal(); st.uniPick = null; st.uni = 'academy';
+        U.toast('سُجّلت ' + ids.length + ' قطعة زي ✓ وأُضيفت ' + money(ids.length * price) + ' إلى الإيرادات');
+        reload(true);
+      });
+    }
+    function uniCancel(u) {
+      const m = U.modal('<h3>حذف تسجيل الزي</h3><p class="muted">سيُحذف تسجيل زي <b>' + esc(u.player?.full_name || '') + '</b> (مقاس ' + esc(u.size) + ') ويُخصم <b>' + money(u.amount) + '</b> من إيرادات الزي. استخدم هذا للتسجيل الخاطئ فقط.</p>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-danger btn-block" type="button" data-ok>حذف التسجيل</button><button class="btn btn-ghost btn-block" type="button" data-close>رجوع</button></div>');
+      m.querySelector('[data-ok]').addEventListener('click', async function () {
+        const mErr = m.querySelector('.form-error');
+        U.busy(this, true, 'جاري الحذف…');
+        const res = await sb.rpc('manage_uniform_cancel', { p_id: u.id });
+        U.busy(this, false);
+        if (res.error) { console.error(res.error); mErr.textContent = manageError(res.error); return; }
+        if (res.data !== 'ok') { mErr.textContent = UNI_ERR[res.data] || 'تعذّر الحذف.'; return; }
+        U.closeModal(); U.toast('حُذف التسجيل'); reload(true);
+      });
     }
 
     /* ---------- الحضور: الشهر ← اليوم ← المجموعة ← الطلاب ---------- */
@@ -1080,6 +1220,7 @@
     const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses, custody: viewCustody, manage: viewManage };
     function render() {
       root.innerHTML = shell(views[st.section](st.data));
+      if (st.section === 'uniforms' && st.uniPick && st.data?.canManage) wireUniPick();
       window.scrollTo(0, 0);
     }
     async function reload(silent) {
@@ -1293,13 +1434,14 @@
       if (section === 'manage' && !st.data?.canManage) return;
       if (section !== st.section) U.navPush({ kind: 'coach', section });
       st.section = section;
+      if (section !== 'uniforms') st.uniPick = null;
       render();
       if (section === 'expenses') loadExpenses();
       if (section === 'custody') loadCustody();
     }
     root.onclick = async e => {
       const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
-        '[data-uni-deliver], [data-uni-filter], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
+        '[data-uni-deliver], [data-uni-filter], [data-uni-pick], [data-uni-save], [data-uni-cancel], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
         '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense], [data-coach-custody], [data-manage]');
       if (!t || t.disabled) return;
       e.preventDefault();
@@ -1332,6 +1474,19 @@
         U.toast(on === '1' ? 'سُجّل التسليم ✓' : 'أُلغي التسليم'); reload(true); return;
       }
       if (t.dataset.uniFilter) { st.uni = t.dataset.uniFilter; render(); return; }
+      if (t.dataset.uniPick) {
+        if (!d?.canManage || preview) return;
+        if (t.dataset.uniPick === 'close' && st.uniPick && Object.keys(st.uniPick.sel).length && !window.confirm('تخرج بدون حفظ اللاعبين المحدَّدين؟')) return;
+        st.uniPick = t.dataset.uniPick === 'open' ? null : undefined;
+        if (t.dataset.uniPick === 'open') uniPickState(d);
+        render(); return;
+      }
+      if (t.hasAttribute('data-uni-save')) { if (d?.canManage && st.uniPick && !preview) uniSave(t); return; }
+      if (t.dataset.uniCancel) {
+        const u = d?.canManage && !preview && d.uniforms.find(x => x.id === t.dataset.uniCancel && x.source === 'academy');
+        if (u) uniCancel(u);
+        return;
+      }
       if (t.dataset.attMark) {
         // التسجيل الفردي يتحدّث في مكانه من غير ما الصفحة ترجع لفوق
         const [pid, status] = t.dataset.attMark.split(':');

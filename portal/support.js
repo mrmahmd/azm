@@ -315,14 +315,16 @@
     const uniReasons = ['رقم الطلب غير صحيح', 'الطلب غير مدفوع في سلة', 'الطلب ملغي في سلة', 'المقاس مختلف عن طلب سلة', 'الطلب ليس لزي الأكاديمية'];
     function uniKids(u) {
       // كل أبناء نفس ولي الأمر في نفس الطلب، علشان الرسالة تكون وحدة
-      return (current.uniforms || []).filter(x => x.parent_id === u.parent_id && x.order_no === u.order_no && x.status === u.status);
+      // والبيع المباشر (بدون رقم طلب): أبناء نفس ولي الأمر اللي اتسجّلوا في نفس اليوم
+      return (current.uniforms || []).filter(x => x.parent_id === u.parent_id && x.status === u.status && (u.source === 'academy'
+        ? x.source === 'academy' && (x.confirmed_at || '').slice(0, 10) === (u.confirmed_at || '').slice(0, 10) : x.order_no === u.order_no));
     }
     function uniConfirmText(u) {
       const kids = uniKids(u), first = n => String(n || '').split(' ')[0];
       return 'السلام عليكم ورحمة الله،\nمعك الدعم الفني لأكاديمية عزم لكرة القدم 🌟\n\n' +
-        'تم تأكيد شراء الزي الرياضي ✅\nرقم الطلب: ' + u.order_no + '\n' +
+        (u.order_no ? 'تم تأكيد شراء الزي الرياضي ✅\nرقم الطلب: ' + u.order_no + '\n' : 'تم تسجيل شراء الزي الرياضي من الأكاديمية ✅\n') +
         kids.map(k => (kids.length > 1 ? '• ' + (k.player?.full_name || '') + ': ' : 'اللاعب: ' + (k.player?.full_name || '') + '\nالمقاس: ') + k.size).join('\n') +
-        '\n\nالزي شامل الشراريب والشنطة، ويستلمه ' + kids.map(k => first(k.player?.full_name)).join(' و') + ' من المدرب في الملعب.\nنشوفكم في التدريب ⚽';
+        '\n\nالزي شامل الشراريب والشنطة، ' + (u.status === 'delivered' ? 'واستلمه ' + kids.map(k => first(k.player?.full_name)).join(' و') + ' ✓' : 'ويستلمه ' + kids.map(k => first(k.player?.full_name)).join(' و') + ' من المدرب في الملعب.') + '\nنشوفكم في التدريب ⚽';
     }
     function uniRejectText(u) {
       return 'السلام عليكم ورحمة الله،\nمعك الدعم الفني لأكاديمية عزم لكرة القدم.\n\nما قدرنا نأكد طلب الزي رقم ' + u.order_no + ' لـ' + (u.player?.full_name || '') + ' للسبب التالي:\n' + (u.reject_reason || '') +
@@ -330,7 +332,7 @@
     }
     async function uniforms(body) {
       body.textContent = 'جاري التحميل…';
-      const res = await sb.from('uniform_orders').select('id, parent_id, player_id, order_no, size, status, amount, reject_reason, created_at, confirmed_at, notified_at, delivered_at, ' +
+      const res = await sb.from('uniform_orders').select('id, parent_id, player_id, order_no, size, status, amount, reject_reason, created_at, confirmed_at, notified_at, delivered_at, source, pay_method, note, ' +
         'player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(id, full_name, username, phone)').order('created_at', { ascending: false });
       if (res.error) throw res.error;
       const rows = res.data;
@@ -357,11 +359,12 @@
           let actions = '';
           if (u.status === 'pending') actions = button('تأكيد الطلب', 'data-uni-confirm="' + u.id + '"', 'btn-gold') + button('رفض', 'data-uni-reject="' + u.id + '"', 'btn-danger');
           if (u.status === 'confirmed' || u.status === 'delivered') actions = (mobile ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-uni-sent="' + u.id + '" href="' + escapeHtml(wa(mobile, uniConfirmText(u))) + '">' + (u.notified_at ? 'إعادة إرسال التأكيد' : 'إرسال التأكيد واتساب') + '</a>' : '') +
-            (u.status === 'confirmed' ? button('رجوع للمراجعة', 'data-uni-reopen="' + u.id + '"') : '');
+            (u.status === 'confirmed' && u.source !== 'academy' ? button('رجوع للمراجعة', 'data-uni-reopen="' + u.id + '"') : '');
           if (u.status === 'rejected') actions = (mobile ? waLinkBtn(mobile, uniRejectText(u), 'إرسال سبب الرفض') : '') + button('تأكيد', 'data-uni-confirm="' + u.id + '"', 'btn-gold');
           if (viewAs && par.id) actions += button('لوحة ولي الأمر', 'data-view-as="' + par.id + '"');
-          return '<article class="sup-card uni-card"><div class="sup-card-head"><b class="sup-order" dir="ltr">' + escapeHtml(u.order_no) + '</b><span class="uni-size" dir="ltr">' + escapeHtml(u.size) + '</span>' + badge(label, cls) + '</div>' +
+          return '<article class="sup-card uni-card"><div class="sup-card-head"><b class="sup-order"' + (u.order_no ? ' dir="ltr"' : '') + '>' + escapeHtml(u.order_no || 'بيع مباشر') + '</b><span class="uni-size" dir="ltr">' + escapeHtml(u.size) + '</span>' + badge(label, cls) + '</div>' +
             '<p class="sup-meta"><b>' + escapeHtml(u.player?.full_name || '—') + '</b> · ولي الأمر ' + escapeHtml(par.full_name || '—') + ' · <bdi dir="ltr">' + escapeHtml(par.phone || par.username || '—') + '</bdi></p>' +
+            (u.source === 'academy' ? '<p class="sup-meta">سجّله الكابتن من الأكاديمية' + (u.pay_method ? ' · ' + ({ cash: 'نقدًا', card: 'شبكة', transfer: 'تحويل بنكي', salla: 'سلة' }[u.pay_method] || '') : '') + (u.note ? ' · ' + escapeHtml(u.note) : '') + '</p>' : '') +
             '<p class="sup-meta">طلب ' + dayOf(u.created_at) + ' · ' + format(u.amount, 'amount') + (u.confirmed_at ? ' · تأكّد في ' + dayOf(u.confirmed_at) : '') + (u.delivered_at ? ' · سُلِّم في ' + dayOf(u.delivered_at) : '') + '</p>' +
             (u.status === 'confirmed' || u.status === 'delivered' ? '<p class="sup-meta ' + (u.notified_at ? 'ok' : 'bad') + '">' + (u.notified_at ? '✓ أُرسلت رسالة التأكيد ' + dayOf(u.notified_at) : '✗ لم تُرسل رسالة التأكيد بعد') + '</p>' : '') +
             (u.status === 'rejected' && u.reject_reason ? '<p class="sup-meta bad">سبب الرفض: ' + escapeHtml(u.reject_reason) + '</p>' : '') +

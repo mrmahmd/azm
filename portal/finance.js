@@ -57,7 +57,7 @@
         'payment:payments(id,amount,paid_at,recorded_by,payment_method),order:salla_orders(order_no,method,kind,status,phone,created_by)'),
       optional(all(sb, 'academy_income', 'id,received_on,kind,description,payer_name,player_id,amount,method,note,source_ref,created_at')),
       expensesJob,
-      optional(all(sb, 'uniform_orders', 'id,player_id,order_no,size,status,amount,confirmed_at', q => q.in('status', ['confirmed', 'delivered']))),
+      optional(all(sb, 'uniform_orders', 'id,player_id,order_no,size,status,amount,confirmed_at,source,pay_method', q => q.in('status', ['confirmed', 'delivered']))),
       custodyJob, closuresJob,
       all(sb, 'players', 'id,full_name,group_id,parent_id,status')
     ]);
@@ -92,7 +92,7 @@
       const day = riyadhDay(row.confirmed_at);
       if (!day || day > now) continue;
       entries.push({ type: 'uniform', source: 'platform', id: row.id, day, month: monthOf(day), amount: cents(row.amount),
-        who: playerName.get(row.player_id) || '—', ref: row.order_no || '', method: '', kind: row.size, review: '', row });
+        who: playerName.get(row.player_id) || '—', ref: row.order_no || '', method: row.pay_method || '', kind: row.size, review: '', row });
     }
     const obligations = [];
     for (const row of raw.expenses.rows) {

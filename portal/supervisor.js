@@ -691,7 +691,7 @@
       const totalRow = rows.length ? '<p class="super-total">الإجمالي <b>' + money(sum(rows)) + '</b> · ' + num(rows.length) + ' اشتراك</p>' : '';
       const extraRows = extras.sort((a, b) => b.day.localeCompare(a.day)).map(entry => {
         const kind = entry.type === 'uniform' ? 'مبيعات الزي' : incomeKinds[entry.row.kind] || '—';
-        return '<tr><td><bdi>' + escape(entry.day) + '</bdi></td><td>' + escape(kind) + '</td><td>' + escape(entry.type === 'uniform' ? 'طلب ' + entry.ref + ' · مقاس ' + entry.kind : entry.ref) +
+        return '<tr><td><bdi>' + escape(entry.day) + '</bdi></td><td>' + escape(kind) + '</td><td>' + escape(entry.type === 'uniform' ? (entry.ref ? 'طلب ' + entry.ref : 'بيع مباشر') + ' · مقاس ' + entry.kind : entry.ref) +
           '</td><td>' + escape(entry.who) + (entry.source === 'manual' && entry.type === 'subscription' && !entry.player_id ? ' <span class="st st-warn">غير مربوط</span>' : '') +
           '</td><td><bdi class="' + (entry.type === 'funding' ? 'fin-info' : '') + '">' + escape(sar(entry.amount)) + '</bdi></td></tr>';
       }).join('');
@@ -917,7 +917,7 @@
         (!q || [u.order_no, person(data.playerIndex.get(u.player_id)), u.parent?.full_name, u.parent?.phone].some(v => normalize(v).includes(q))));
       const rows = list.map(u => {
         const player = data.playerIndex.get(u.player_id);
-        return [fmt(u.confirmed_at || u.created_at), u.order_no, person(player), groupName(data, player?.group_id), u.parent?.full_name || '—', u.parent?.phone || u.parent?.username || '—', u.size, (uniStates[u.status] || ['—'])[0], u.status === 'confirmed' || u.status === 'delivered' ? D.number(u.amount) : 0];
+        return [fmt(u.confirmed_at || u.created_at), u.order_no || 'بيع مباشر', person(player), groupName(data, player?.group_id), u.parent?.full_name || '—', u.parent?.phone || u.parent?.username || '—', u.size, (uniStates[u.status] || ['—'])[0], u.status === 'confirmed' || u.status === 'delivered' ? D.number(u.amount) : 0];
       });
       state.output = { title: 'مبيعات الزي', columns: ['التاريخ', 'رقم طلب سلة', 'اللاعب', 'المجموعة', 'ولي الأمر', 'الجوال', 'المقاس', 'الحالة', 'المبلغ (ريال)'], rows, moneyColumn: 8 };
       return title('الزي 99 ريالًا ويشمل الجوارب والحقيبة') +

@@ -870,6 +870,41 @@ table.t.wide { min-width: 760px; }
 .uni-prep b { font-size: 1.1rem; font-weight: 900; }
 .uni-prep em { font-style: normal; color: var(--gold); font-weight: 800; }
 .uni-size-big { flex: none; min-width: 52px; height: 44px; display: grid; place-items: center; padding: 0 8px; border-radius: 12px; background: var(--gold); color: #0b1712; font-weight: 900; }
+/* تسجيل زي مُباع (مدير اللاعبين) */
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.page-head .page-title { margin-bottom: 0; }
+.uni-pick-filters .c-check { padding: 0 6px; white-space: nowrap; }
+.uni-pick-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 10px; font-size: 13px; }
+.uni-pick-list { display: grid; gap: 8px; padding-bottom: 12px; }
+.uni-pick-row { border-radius: 16px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); transition: border-color .15s, background .15s; }
+.uni-pick-row.on { border-color: rgba(213, 166, 62, .6); background: rgba(213, 166, 62, .08); }
+.uni-pick-row.bad { border-color: var(--red); box-shadow: 0 0 0 2px rgba(224, 100, 79, .25); }
+.uni-pick-main { display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 56px; cursor: pointer; }
+.uni-pick-main input { flex: none; width: 20px; height: 20px; accent-color: var(--gold); }
+.uni-pick-main .avatar { flex: none; width: 36px; height: 36px; font-size: 15px; }
+.uni-pick-who { display: grid; min-width: 0; flex: 1; }
+.uni-pick-who b { font-size: 14px; }
+.uni-pick-who small { color: var(--text-soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uni-owned { flex: none; font-style: normal; font-size: 11.5px; font-weight: 800; color: var(--green); background: rgba(47, 211, 122, .12); padding: 2px 9px; border-radius: 999px; }
+.uni-pick-sizes { display: none; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 14px 12px; padding-inline-start: 44px; }
+.uni-pick-row.on .uni-pick-sizes { display: flex; }
+.uni-pick-sizes span { font-size: 12px; color: var(--text-soft); margin-inline-end: 4px; }
+.uni-pick-sizes button { min-width: 52px; min-height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .05); color: var(--text); font: inherit; font-weight: 900; cursor: pointer; }
+.uni-pick-sizes button.on { background: var(--gold); border-color: var(--gold); color: #0b1712; }
+.uni-pick-row.bad .uni-pick-sizes button:not(.on) { border-color: rgba(224, 100, 79, .5); }
+.uni-pick-panel { position: sticky; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 5; display: grid; gap: 6px; margin-top: 4px; padding: 10px 14px; border-radius: 16px; border: 1px solid rgba(213, 166, 62, .35); background: #10201a; box-shadow: 0 -10px 30px rgba(0, 0, 0, .35); }
+.uni-pick-settings { margin-bottom: 14px; }
+.uni-pick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; margin-bottom: 10px; }
+.uni-pick-note { grid-column: 1 / -1; }
+.uni-pick-panel .form-error:empty { display: none; }
+.uni-pick-list [hidden], .uni-pick-settings [hidden] { display: none !important; }
+.uni-pick-total { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.uni-pick-total strong { color: var(--gold); font-size: 1.15rem; font-weight: 900; }
+.uni-confirm-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 40vh; overflow: auto; margin: 6px 0 4px; }
+.uni-confirm-list span { padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); font-size: 12.5px; }
+.uni-confirm-list b { color: var(--gold); }
+@media (min-width: 960px) { .uni-pick-panel { bottom: 12px; } }
+@media (max-width: 520px) { .uni-pick-sizes { padding-inline-start: 14px; } .uni-pick-total .btn { width: 100%; } .uni-pick-filters input[type=search] { flex: 1 1 100%; } .uni-pick-filters select { flex: 1 1 0; } .uni-pick-sizes { gap: 5px; } .uni-pick-sizes button { min-width: 44px; padding: 0 6px; } .uni-pick-sizes span { width: 100%; } .uni-pick-grid { grid-template-columns: 1fr 1fr; } }
 
 /* ---------- لوحة المدرب: الحضور (الشهر ← اليوم ← المجموعة ← الطلاب) ---------- */
 .att-tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 14px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }

@@ -351,10 +351,10 @@
       const rows = kids.map(p => {
         const u = p.uniform, s = U_STATE[p.uState];
         return '<article class="pp-uni-kid"><header><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) + '</h3>' +
-          (u ? '<p class="muted">طلب <b class="num">' + esc(u.order_no) + '</b> · مقاس <b>' + esc(u.size) + '</b></p>' : '<p class="muted">ما اتسجّلش طلب زي.</p>') + '</div><span class="st ' + s[1] + '">' + s[0] + '</span></header>' +
+          (u ? '<p class="muted">' + (u.order_no ? 'طلب <b class="num">' + esc(u.order_no) + '</b>' : 'اشتُري من الأكاديمية') + ' · مقاس <b>' + esc(u.size) + '</b></p>' : '<p class="muted">ما اتسجّلش طلب زي.</p>') + '</div><span class="st ' + s[1] + '">' + s[0] + '</span></header>' +
           (u ? tracker(u.status) : '') +
           (u && u.status === 'rejected' ? '<div class="reject-box"><span>سبب الرفض</span><p>' + esc(u.reject_reason || '') + '</p></div>' : '') +
-          (u && u.status === 'confirmed' ? '<p class="pp-ok-note">✓ الدعم الفني أكّد طلبك. ' + esc(firstName(p)) + ' هيستلم الزي من المدرب في الملعب.</p>' : '') +
+          (u && u.status === 'confirmed' ? '<p class="pp-ok-note">✓ ' + (u.order_no ? 'الدعم الفني أكّد طلبك. ' : 'اتسجّل شراء الزي من الأكاديمية. ') + esc(firstName(p)) + ' هيستلم الزي من المدرب في الملعب.</p>' : '') +
           (u && u.status === 'delivered' ? '<p class="pp-ok-note">✓ استلم الزي ' + (u.delivered_at ? U.fmt(u.delivered_at.slice(0, 10)) : '') + '.</p>' : '') +
           (!viewing && u && (u.status === 'pending' || u.status === 'rejected') ? '<div class="prow-actions"><button type="button" class="btn ' + (u.status === 'rejected' ? 'btn-gold' : 'btn-ghost') + ' btn-sm" data-pp-uni="edit" data-id="' + u.id + '">تعديل رقم الطلب أو المقاس</button></div>' : '') +
           (!viewing && !u && p.status === 'active' ? '<div class="prow-actions"><button type="button" class="btn btn-ghost btn-sm" data-pp-uni="yes" data-kid="' + p.id + '">سجّل طلب الزي</button></div>' : '') + '</article>';
