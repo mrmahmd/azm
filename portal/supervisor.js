@@ -97,7 +97,7 @@
     const state = {
       tab: granted[0], sequence: 0, detail: 0, dataset: null, output: null,
       page: {}, group: '', search: '', filter: '', reportKind: 'summary',
-      fin: { method: '', status: '', group: '', search: '' }, financeView: 'statement', exp: { q: '', cat: '', sort: 'date' }
+      fin: { method: '', status: '', group: '', search: '' }, financeView: 'statement', mv: { kind: '', q: '' }
     };
 
     root.innerHTML = '<div class="shell supervisor-shell"><aside class="side"><div class="side-head">' +
@@ -342,21 +342,31 @@
       const rows = [...byMonth.keys()].sort().slice(-6).map(month => [D.monthName(month), byMonth.get(month)]);
       return card(heading, rows.length ? chart(rows, false, true) : empty('لا توجد اشتراكات مدفوعة للعرض.'));
     }
-    const finViews = [['statement', 'الملخص الشهري'], ['revenue', 'الإيرادات'], ['expenses', 'المصروفات'], ['custody', 'العُهدة']];
+    // المالية: 4 أقسام واضحة. «الإيرادات» التفصيلية تُفتح من داخل «الحركات»
+    const finViews = [['statement', 'الرئيسية'], ['moves', 'الحركات'], ['fixed', 'المصروفات الثابتة'], ['custody', 'العُهدة']];
     function financeNav(period) {
-      return title(period.label) + '<nav class="parent-tabs finance-tabs" aria-label="أقسام المالية">' +
+      const active = state.financeView === 'revenue' ? 'moves' : state.financeView;
+      return '<div class="fin-top">' + title() + '<div class="fin-top-tools">' + monthSwitch() +
+        '<button class="btn btn-gold btn-sm fin-report-btn" type="button" data-super-fin-report><span aria-hidden="true">⬇</span> التقرير المالي PDF</button></div></div>' +
+        '<nav class="parent-tabs finance-tabs" aria-label="أقسام المالية">' +
         finViews.map(([key, label]) =>
-          '<button type="button" data-super-fin-view="' + key + '" aria-pressed="' + (state.financeView === key) + '"' +
-          (state.financeView === key ? ' class="on"' : '') + '>' + label + '</button>').join('') + '</nav>' + monthChips() + periodForm(false);
+          '<button type="button" data-super-fin-view="' + key + '" aria-pressed="' + (active === key) + '"' +
+          (active === key ? ' class="on"' : '') + '>' + label + '</button>').join('') + '</nav>' +
+        '<p class="fin-period-label">' + escape(period.label) + (period.all ? '' : periodSelection.month === currentMonth ? ' · الشهر الحالي حتى اليوم' : '') + '</p>';
     }
-    // أزرار الشهور بالاسم: الانتقال بين الشهور بضغطة واحدة
-    function monthChips() {
-      const months = F.monthsBetween(F.START_MONTH, currentMonth).reverse();
-      const chip = (value, label, on) => '<button type="button" data-super-fin-month="' + value + '" aria-pressed="' + on + '"' + (on ? ' class="on"' : '') + '>' + escape(label) + '</button>';
+    // اختيار الشهر بأسهم + قائمة (بدل الشرائح ونموذج الفترة)
+    function monthSwitch() {
+      const months = F.monthsBetween(F.START_MONTH, currentMonth);
       const isAll = periodSelection.mode === 'all';
-      return '<div class="fin-chips" role="group" aria-label="اختيار الشهر">' +
-        months.map(month => chip(month, D.monthName(month), !isAll && periodSelection.mode === 'month' && periodSelection.month === month)).join('') +
-        chip('all', 'كل الشهور', isAll) + '</div>';
+      const at = months.indexOf(periodSelection.month);
+      const older = !isAll && at > 0 ? months[at - 1] : '';
+      const newer = !isAll && at >= 0 && at < months.length - 1 ? months[at + 1] : '';
+      const arrow = (value, label, glyph) => '<button type="button" class="fin-arrow" data-super-fin-month="' + value + '" aria-label="' + label + '"' +
+        (value ? '' : ' disabled') + '><span aria-hidden="true">' + glyph + '</span></button>';
+      return '<div class="fin-switch" role="group" aria-label="اختيار الشهر">' + arrow(older, 'الشهر السابق', '›') +
+        '<label><span class="sr-only">الشهر</span><select data-super-fin-pick>' +
+        months.slice().reverse().map(month => '<option value="' + month + '"' + (!isAll && periodSelection.month === month ? ' selected' : '') + '>' + escape(D.monthName(month)) + '</option>').join('') +
+        '<option value="all"' + (isAll ? ' selected' : '') + '>كل الشهور منذ التأسيس</option></select></label>' + arrow(newer, 'الشهر التالي', '‹') + '</div>';
     }
     function periodMonths(period) {
       return F.monthsBetween(period.start.slice(0, 7), period.through.slice(0, 7)).filter(month => month >= F.START_MONTH);
@@ -395,7 +405,7 @@
       const expenseTotal = cur.expenses || 0;
       const rows = lines.map(([name, value, before, kind]) => {
         if (kind === 'head') {
-          const tone = name.includes('الإيرادات') ? 'in' : 'out';
+          const tone = name.includes('الإيرادات') ? 'in' : name.includes('الصندوق') ? 'cash' : 'out';
           return '<tr class="stmt-section stmt-' + tone + '"><th scope="rowgroup" colspan="' + cols + '"><span>' + name + '</span></th></tr>';
         }
         const isExpense = kind.includes('expense');
@@ -440,95 +450,90 @@
       return '<span class="fchip" style="--cc:' + catColor(key) + '">' + escape(F.categoryName(key)) + '</span>';
     }
 
-    /* ---------- صافي الربح ---------- */
-    function profitSection(model, list, prevList) {
-      const p = F.profit(model, list);
-      if (!p) return '';
-      const pp = prevList.length ? F.profit(model, prevList) : null;
-      const positive = p.realNet >= 0;
-      const margin = p.margin == null ? null : Math.round(p.margin);
-      const ring = margin == null ? 0 : Math.max(0, Math.min(100, Math.abs(margin)));
-      const scale = Math.max(p.revenue, p.realExpenses, 1);
-      const bar = (label, value, cls, note) => '<li class="wf ' + cls + '"><span class="wf-label">' + label + '</span>' +
-        '<span class="wf-track"><i style="--w:' + (Math.abs(value) / scale * 100).toFixed(1) + '%"></i></span>' +
-        '<span class="wf-val">' + amount(value) + '</span>' + (note ? '<small class="wf-note">' + escape(note) + '</small>' : '') + '</li>';
-      const waterfall = '<ul class="waterfall">' +
-        bar('الإيرادات', p.revenue, 'wf-in') +
-        bar('المصروفات المدفوعة', -p.ordinary, 'wf-out') +
-        (p.obligations ? bar('التزامات الفترة', -p.obligations, 'wf-due', p.unpaid ? 'منها ' + amountFmt.format(p.unpaid / 100) + ' لم تُدفع بعد' : 'مدفوعة') : '') +
-        bar('صافي الربح', p.realNet, positive ? 'wf-net' : 'wf-loss') + '</ul>';
-      // نقطة التعادل: كم اشتراكًا يغطي تكاليف الفترة بمتوسط سعر الاشتراك الحالي
-      let breakEven = '';
-      if (p.breakEven != null) {
-        const done = Math.min(100, p.breakEven ? p.subs / p.breakEven * 100 : 100);
-        const covered = p.subs >= p.breakEven;
-        breakEven = '<div class="beven' + (covered ? ' ok' : '') + '"><div class="beven-head"><span>نقطة التعادل: اشتراكات تغطّي التكاليف</span><b>' + num(p.breakEven) + ' اشتراك</b></div>' +
-          '<span class="beven-track"><i style="--w:' + done.toFixed(1) + '%"></i></span><p>' + (covered
-            ? 'لديك <b>' + num(p.subs) + '</b> اشتراكًا، فالتكاليف مغطّاة، وكل اشتراك فوق <b>' + num(p.breakEven) + '</b> ربح صافٍ.'
-            : 'لديك <b>' + num(p.subs) + '</b> اشتراكًا، وتحتاج <b>' + num(p.breakEven - p.subs) + '</b> اشتراكًا إضافيًا بمتوسط <bdi>' + amountFmt.format(Math.round(p.avgSub / 100)) + '</bdi> ر.س. لتغطية تكاليف الفترة.') + '</p></div>';
+    /* ---------- الرئيسية: ثلاثة أسئلة (كم دخل؟ كم صرفنا؟ كم تبقّى؟) ---------- */
+    const riyals = cents => '<b class="fin-money"><bdi dir="ltr">' + (cents < 0 ? '−' : '') + amountFmt.format(Math.abs(Math.round(cents / 100))) + '</bdi> ر.س.</b>';
+    // جملة تلخيص تُكتب تلقائيًا من الأرقام
+    function finStory(cur, prev, label, prevLabel) {
+      let text = 'في ' + escape(label) + ' دخل الأكاديمية ' + riyals(cur.revenue) + '، وصُرف من مصروفات الفترة ' + riyals(cur.expenses) + '، ';
+      text += cur.net >= 0 ? 'فتبقّى ' + riyals(cur.net) + ' ربحًا صافيًا' : 'فكان هناك عجز ' + riyals(-cur.net);
+      if (cur.revenue && cur.net > 0) text += ' بهامش ربح <b><bdi dir="ltr">' + Math.round(cur.net / cur.revenue * 100) + '%</bdi></b>';
+      text += '.';
+      if (prev && prev.net !== cur.net) {
+        text += ' وهذا ' + (cur.net > prev.net ? 'أفضل' : 'أقل') + ' من ' + escape(prevLabel) + ' بفارق ' + riyals(Math.abs(cur.net - prev.net)) + '.';
       }
-      // اتجاه صافي الربح عبر الشهور
-      const trendData = model.months.map(month => [month, F.profit(model, [month])]).filter(([, value]) => value);
-      const peak = Math.max(1, ...trendData.map(([, value]) => Math.abs(value.realNet)));
-      const hasNeg = trendData.some(([, value]) => value.realNet < 0);
-      const trend = '<div class="ptrend' + (hasNeg ? ' has-neg' : '') + '" role="img" aria-label="صافي الربح لكل شهر">' + trendData.map(([month, value]) => {
-        const h = Math.max(4, Math.abs(value.realNet) / peak * 100).toFixed(1);
-        const neg = value.realNet < 0;
-        return '<div class="ptrend-col' + (list.includes(month) ? ' on' : '') + (neg ? ' neg' : '') + '"><span class="ptrend-val">' + amount(value.realNet) + '</span>' +
-          '<span class="ptrend-bar"><span class="up">' + (neg ? '' : '<i style="--h:' + h + '%"></i>') + '</span>' + (hasNeg ? '<span class="dn">' + (neg ? '<i style="--h:' + h + '%"></i>' : '') + '</span>' : '') +
-          '</span><span class="ptrend-m">' + escape(D.monthName(month)) + '</span></div>';
-      }).join('') + '</div>';
-      const verdict = positive ? (p.realNet ? 'الأكاديمية رابحة في هذه الفترة' : 'الفترة متعادلة') : 'الفترة خاسرة، والفرق يغطّيه التمويل';
-      return '<section class="card profit-card"><div class="profit-head"><div><h3>صافي الربح</h3><p class="muted">الإيرادات ناقص كل تكاليف الفترة، ومنها الالتزامات المستحقة حتى لو لم تُدفع بعد.</p></div>' +
-        (pp ? changeBadge(p.realNet, pp.realNet, false) : '') + '</div>' +
-        '<div class="profit-grid"><div class="profit-hero ' + (positive ? 'pos' : 'neg') + '">' +
-        '<div class="ring" style="--p:' + ring + '"><div><b><bdi dir="ltr">' + (margin == null ? '—' : margin + '%') + '</bdi></b><small>هامش الربح</small></div></div>' +
-        '<div class="profit-figure"><span>' + verdict + '</span><strong>' + amount(p.realNet) + '<em>ر.س.</em></strong>' +
-        '<small>الربح النقدي (ما دُفع فعلًا): <bdi>' + amount(p.cashNet) + '</bdi></small></div></div>' + waterfall + '</div>' +
-        '<div class="profit-foot">' + breakEven + (trendData.length > 1 ? '<div class="ptrend-wrap"><span class="ptrend-title">صافي الربح شهريًا</span>' + trend + '</div>' : '') + '</div></section>';
+      if (cur.due) text += ' وما زالت هناك فواتير تخص الفترة بقيمة ' + riyals(cur.due) + ' لم تُدفع بعد، وبعد دفعها يصبح الصافي ' + riyals(cur.expected) + '.';
+      return text;
+    }
+    function heroStat(label, value, tone, sub, badge) {
+      return '<article class="fhero-stat tone-' + tone + '"><span class="fhero-label">' + label + '</span><strong>' + amount(value, { zero: '0' }) + '<em>ر.س.</em></strong>' +
+        (sub || badge ? '<small>' + (badge || '') + (sub ? '<span>' + escape(sub) + '</span>' : '') + '</small>' : '') + '</article>';
+    }
+    // «يحتاج انتباهك»: يظهر فقط ما يحتاج تصرّفًا، مع زر التصرف في نفس السطر
+    function attentionCard(model, list) {
+      const last = list[list.length - 1];
+      const rows = [];
+      for (const row of (model.unpaid || []).filter(item => item.report_month.slice(0, 7) <= last).sort((a, b) => a.report_month.localeCompare(b.report_month))) {
+        rows.push('<li><span class="att-dot due" aria-hidden="true"></span><span class="att-text"><b>' + escape(row.description) + '</b><small>فاتورة لم تُدفع · تخص ' +
+          escape(D.monthName(row.report_month.slice(0, 7))) + '</small></span><span class="att-amt">' + amount(F.cents(row.amount)) + '</span>' +
+          '<button class="btn btn-gold btn-sm" type="button" data-super-fin-pay="' + escape(row.id) + '">تم الدفع</button></li>');
+      }
+      const pending = [...model.custody.values()].reduce((t, box) => t + box.pending, 0);
+      if (pending) rows.push('<li><span class="att-dot info" aria-hidden="true"></span><span class="att-text"><b>' + num(pending) + ' حركة عُهدة بانتظار تأكيدك</b><small>استلام أو تسليم سجّله المدرب</small></span>' +
+        '<span></span><button class="btn btn-ghost btn-sm" type="button" data-super-fin-view="custody">مراجعة</button></li>');
+      if (model.review.length) rows.push('<li><span class="att-dot soft" aria-hidden="true"></span><span class="att-text"><b>' + num(model.review.length) + ' اشتراك مدفوع ولم يسجّل وليّ الأمر بعد</b><small>المبلغ محسوب في الإيرادات، والدعم يتابع التسجيل</small></span>' +
+        '<span></span><button class="btn btn-ghost btn-sm" type="button" data-super-fin-view="moves">عرض</button></li>');
+      if (!rows.length) return '<section class="card fin-attn ok"><p><span aria-hidden="true">✓</span> كل شيء مرتّب: لا فواتير متأخرة ولا حركات بانتظار مراجعتك.</p></section>';
+      return '<section class="card fin-attn"><h3>يحتاج انتباهك <span class="att-count">' + num(rows.length) + '</span></h3><ul>' + rows.join('') + '</ul></section>';
+    }
+    // أين ذهب المال؟ شريط واحد: ثابت + متغيّر + ربح (أو عجز)
+    function moneyFlow(cur) {
+      if (!cur.revenue && !cur.expenses) return empty('لا توجد حركات في الفترة.');
+      const fixed = cur.fixedExpenses || 0, other = cur.expenses - fixed;
+      const parts = [
+        [fixed ? 'مصروفات ثابتة' : '', fixed, '#f2c14e'],
+        [fixed ? 'مصروفات متغيّرة' : 'المصروفات', other, '#ff8a73'],
+        [cur.net >= 0 ? 'صافي الربح' : 'العجز', Math.abs(cur.net), cur.net >= 0 ? '#2fd37a' : '#e0644f']
+      ].filter(part => part[0] && part[1] > 0);
+      const base = parts.reduce((t, part) => t + part[1], 0) || 1;
+      const per100 = value => Math.round(value / Math.max(cur.revenue, 1) * 100);
+      const note = cur.revenue && cur.net >= 0
+        ? 'من كل 100 ريال دخلت: ' + (fixed ? '<b>' + per100(fixed) + '</b> للمصروفات الثابتة، و<b>' + per100(other) + '</b> للمتغيّرة' : '<b>' + per100(cur.expenses) + '</b> للمصروفات') + '، وبقي <b>' + per100(cur.net) + '</b> ربحًا.'
+        : cur.revenue ? 'المصروفات أكبر من الإيرادات بـ ' + riyals(-cur.net) + '.' : 'لا توجد إيرادات في الفترة بعد.';
+      return '<div class="csplit fin-flow" role="img" aria-label="توزيع الإيرادات">' + parts.map(([label, value, color]) => '<i style="--cc:' + color + ';flex:' + value + '" title="' + label + '"></i>').join('') + '</div>' +
+        '<ul class="clegend">' + parts.map(([label, value, color]) => '<li style="--cc:' + color + '"><span><i></i>' + label + '</span><b>' + amount(value) +
+          '</b><small><bdi dir="ltr">' + Math.round(value / base * 100) + '%</bdi></small></li>').join('') + '</ul><p class="fin-flow-note">' + note + '</p>';
+    }
+    // مؤشرات المحاسب: نقطة التعادل + صافي الربح عبر الشهور
+    function indicators(model, list, cur) {
+      const p = F.profit(model, list);
+      const last = list[list.length - 1];
+      const fixed = F.fixedFor(model, last);
+      let breakEven = '';
+      if (p && p.avgSub) {
+        const useFixed = fixed.total > 0;
+        const need = useFixed ? Math.ceil(fixed.total / p.avgSub) : p.breakEven;
+        const covered = p.subs >= need;
+        breakEven = '<div class="beven' + (covered ? ' ok' : '') + '"><div class="beven-head"><span>نقطة التعادل: ' + (useFixed ? 'اشتراكات تغطّي المصروفات الثابتة' : 'اشتراكات تغطّي تكاليف الفترة') +
+          '</span><b>' + num(need) + ' اشتراك</b></div><span class="beven-track"><i style="--w:' + Math.min(100, need ? p.subs / need * 100 : 100).toFixed(1) + '%"></i></span><p>' + (covered
+            ? 'لديك <b>' + num(p.subs) + '</b> اشتراكًا في الفترة، فالتكاليف مغطّاة، وكل اشتراك فوق <b>' + num(need) + '</b> ربح.'
+            : 'لديك <b>' + num(p.subs) + '</b> اشتراكًا، وتحتاج <b>' + num(need - p.subs) + '</b> اشتراكًا إضافيًا بمتوسط <bdi>' + amountFmt.format(Math.round(p.avgSub / 100)) + '</bdi> ر.س.') + '</p></div>';
+      }
+      const trendData = model.months.map(month => [month, model.byMonth.get(month)]).filter(([, value]) => value);
+      let trend = '';
+      if (trendData.length > 1) {
+        const peak = Math.max(1, ...trendData.map(([, value]) => Math.abs(value.net)));
+        const hasNeg = trendData.some(([, value]) => value.net < 0);
+        trend = '<div class="ptrend-wrap"><span class="ptrend-title">صافي الربح شهريًا</span><div class="ptrend' + (hasNeg ? ' has-neg' : '') + '" role="img" aria-label="صافي الربح لكل شهر">' + trendData.map(([month, value]) => {
+          const h = Math.max(4, Math.abs(value.net) / peak * 100).toFixed(1), neg = value.net < 0;
+          return '<div class="ptrend-col' + (list.includes(month) ? ' on' : '') + (neg ? ' neg' : '') + '"><span class="ptrend-val">' + amount(value.net) + '</span>' +
+            '<span class="ptrend-bar"><span class="up">' + (neg ? '' : '<i style="--h:' + h + '%"></i>') + '</span>' + (hasNeg ? '<span class="dn">' + (neg ? '<i style="--h:' + h + '%"></i>' : '') + '</span>' : '') +
+            '</span><span class="ptrend-m">' + escape(D.monthName(month)) + '</span></div>';
+        }).join('') + '</div></div>';
+      }
+      if (!breakEven && !trend) return '';
+      return card('مؤشرات', '<div class="profit-foot">' + breakEven + trend + '</div>');
     }
 
-    /* ---------- سجل المصروفات المنظّم ---------- */
-    function expenseLedger(paid) {
-      const f = state.exp;
-      const needle = normalize(f.q);
-      const used = [...new Set(paid.map(entry => entry.category))];
-      let rows = paid.filter(entry => (!f.cat || entry.category === f.cat) && (!needle || normalize(entry.ref).includes(needle)));
-      rows = rows.slice().sort(f.sort === 'amount' ? (a, b) => b.amount - a.amount : (a, b) => b.day.localeCompare(a.day));
-      const total = rows.reduce((t, entry) => t + entry.amount, 0);
-      state.output = {
-        title: 'سجل المصروفات المدفوعة', moneyColumn: 5,
-        columns: ['تاريخ الصرف', 'الشهر المالي', 'الفئة', 'البيان', 'مصدر الصرف', 'المبلغ (ريال)'],
-        rows: rows.map(entry => [entry.day, D.monthName(entry.month), F.categoryName(entry.category), entry.ref, expenses.sources[entry.source] || expenses.sources.academy, entry.amount / 100])
-      };
-      const chips = '<div class="fin-chips exp-chips" role="group" aria-label="تصفية حسب الفئة">' +
-        '<button type="button" data-super-exp-cat=""' + (!f.cat ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>الكل <small>' + num(paid.length) + '</small></button>' +
-        used.map(key => '<button type="button" data-super-exp-cat="' + key + '" style="--cc:' + catColor(key) + '"' + (f.cat === key ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '><i></i>' +
-          escape(F.categoryName(key)) + ' <small>' + num(paid.filter(entry => entry.category === key).length) + '</small></button>').join('') + '</div>';
-      const tools = '<form class="ftools" data-super-exp-filter><label class="fsearch"><span class="sr-only">بحث في البيان</span><input type="search" name="q" maxlength="80" value="' +
-        escape(f.q) + '" placeholder="ابحث في البيان…"></label>' +
-        '<label class="fsort">الترتيب<select name="sort"><option value="date"' + (f.sort !== 'amount' ? ' selected' : '') + '>الأحدث أولًا</option><option value="amount"' +
-        (f.sort === 'amount' ? ' selected' : '') + '>الأعلى مبلغًا</option></select></label><button class="btn btn-gold btn-sm">بحث</button></form>';
-      if (!rows.length) return chips + tools + empty(paid.length ? 'لا توجد بنود مطابقة للبحث.' : 'لا توجد مصروفات مدفوعة في الفترة.');
-      const line = entry => '<tr><td>' + dayCell(entry.day) + '</td><td class="fdesc"><b>' + escape(entry.ref) + '</b>' +
-        (entry.row.settled_at ? '<small>التزام سُدِّد</small>' : '') + '</td><td>' + catChip(entry.category) + '</td><td>' +
-        (entry.source === 'custody' ? '<span class="fsrc custody">من العُهدة</span>' : '<span class="fsrc">الأكاديمية</span>') + '</td><td class="fnum">' + amount(entry.amount) + '</td></tr>';
-      let body = '';
-      if (f.sort === 'amount') body = rows.map(line).join('');
-      else {
-        const months = [...new Set(rows.map(entry => entry.month))];
-        body = months.map(month => {
-          const list = rows.filter(entry => entry.month === month);
-          const subtotal = list.reduce((t, entry) => t + entry.amount, 0);
-          return '<tr class="fgroup"><th colspan="4" scope="rowgroup">' + escape(D.monthName(month)) + ' <small>' + num(list.length) + ' بند</small></th><td class="fnum">' + amount(subtotal) + '</td></tr>' +
-            list.map(line).join('');
-        }).join('');
-      }
-      return chips + tools + exportButtons() +
-        '<div class="ftable-wrap" role="region" aria-label="سجل المصروفات المدفوعة" tabindex="0"><table class="ftable ftable-exp"><thead><tr><th scope="col">التاريخ</th><th scope="col">البيان</th>' +
-        '<th scope="col">الفئة</th><th scope="col">مصدر الصرف</th><th scope="col" class="fnum">المبلغ <small>ر.س.</small></th></tr></thead><tbody>' + body +
-        '</tbody><tfoot><tr><th colspan="4" scope="row">الإجمالي <small>' + num(rows.length) + ' بند</small></th><td class="fnum">' + amount(total) + '</td></tr></tfoot></table></div>';
-    }
     function sourceSplit(cur) {
       const parts = [['اشتراكات', cur.subscriptions, '#2fd37a'], ['مبيعات الزي', cur.uniforms, '#d5a63e'], ['إيرادات أخرى', cur.other, '#a48cff'], ['التمويل والدعم', cur.funding, '#6fb0ff']].filter(part => part[1]);
       const total = parts.reduce((t, part) => t + part[1], 0);
@@ -547,41 +552,47 @@
         '<ul class="clegend">' + byCat.map(([key, value]) => '<li style="--cc:' + catColor(key) + '"><span><i></i>' + escape(F.categoryName(key)) + '</span><b>' + amount(value) +
           '</b><small><bdi dir="ltr">' + Math.round(value / total * 100) + '%</bdi></small></li>').join('') + '</ul>';
     }
+    const periodTitle = list => list.length === 1 ? D.monthName(list[0]) : D.monthName(list[0]) + ' – ' + D.monthName(list[list.length - 1]);
 
-    /* ---------- الملخص الشهري: قائمة دخل برصيد متراكم ---------- */
+    /* ---------- الرئيسية ---------- */
     function financeStatement(data) {
       const model = data.model, period = data.period;
       const list = periodMonths(period);
       const cur = F.combine(model, list);
       const header = financeNav(period) + missingNote(model);
-      if (!cur) { state.output = null; return header + card('الملخص الشهري', empty('لا توجد حركات مالية قبل نوفمبر 2026 (شهر التأسيس).')); }
+      if (!cur) { state.output = null; return header + card('الرئيسية', empty('لا توجد حركات مالية قبل نوفمبر 2026 (شهر التأسيس).')); }
       const prevList = previousMonths(list), prev = prevList.length ? F.combine(model, prevList) : null;
       const label = period.label + (cur.partial ? ' (حتى اليوم)' : '');
-      const tiles = [
-        { label: 'رصيد الصندوق بنهاية الفترة', value: cur.closing, tone: cur.closing < 0 ? 'red' : 'gold', hero: true, sub: 'رصيد أول الفترة ' + amountFmt.format(cur.opening / 100) + ' ر.س.',
-          badge: prev ? changeBadge(cur.closing, prev.closing, false) : '' },
-        { label: 'إيرادات التشغيل', value: cur.revenue, tone: 'green', sub: num(cur.subscriptionCount) + ' اشتراك · ' + num(cur.uniformCount) + ' قطعة زي', badge: prev ? changeBadge(cur.revenue, prev.revenue, false) : '' },
-        { label: 'المصروفات المدفوعة', value: cur.expenses, tone: 'red', sub: num(cur.expenseCount) + ' بند', badge: prev ? changeBadge(cur.expenses, prev.expenses, true) : '' },
-        { label: 'التمويل والدعم', value: cur.funding, tone: 'blue', sub: 'لا يدخل في الربح' },
-        { label: 'مستحقات غير مدفوعة', value: cur.outstanding, tone: cur.outstanding ? 'amber' : 'green', sub: cur.outstanding ? 'الصندوق بعد سدادها ' + amountFmt.format((cur.closing - cur.outstanding) / 100) + ' ر.س.' : 'لا توجد' }
-      ];
+      const prevLabel = prev ? periodTitle(prevList) : '';
+      const margin = cur.revenue ? Math.round(cur.net / cur.revenue * 100) : null;
+      const hero = '<section class="fhero">' +
+        heroStat('كم دخل؟', cur.revenue, 'in', num(cur.subscriptionCount) + ' اشتراك · ' + num(cur.uniformCount) + ' قطعة زي', prev ? changeBadge(cur.revenue, prev.revenue, false) : '') +
+        heroStat('كم صرفنا؟', cur.expenses, 'out', num(cur.expenseCount) + ' بند' + (cur.due ? ' · وفواتير لم تُدفع ' + amountFmt.format(cur.due / 100) : ''), prev ? changeBadge(cur.expenses, prev.expenses, true) : '') +
+        heroStat('كم تبقّى؟', cur.net, cur.net >= 0 ? 'net' : 'loss', cur.net < 0 ? 'عجز في هذه الفترة' : margin == null ? 'صافي الربح' : 'صافي الربح · هامش ' + margin + '%', prev ? changeBadge(cur.net, prev.net, false) : '') +
+        '</section>' +
+        '<div class="fin-story"><p>' + finStory(cur, prev, label, prevLabel) + '</p><div class="fin-cash"><span>في الصندوق بنهاية الفترة</span>' + amount(cur.closing, { zero: '0' }) + '<em>ر.س.</em>' +
+        (cur.funding ? '<small>يشمل تمويلًا ودعمًا بـ ' + amountFmt.format(cur.funding / 100) + ' ر.س. (لا يُحسب ربحًا)</small>' : '') + '</div></div>';
+
       const categoriesUsed = [...new Set([...cur.expenseByCategory.keys(), ...(prev ? prev.expenseByCategory.keys() : [])])]
         .sort((a, b) => (cur.expenseByCategory.get(b) || 0) - (cur.expenseByCategory.get(a) || 0));
       const line = (name, key, kind = '') => [name, cur[key], prev ? prev[key] : null, kind];
       const lines = [
-        ['رصيد أول الفترة', cur.opening, prev ? prev.opening : null, 'muted'],
         ['الإيرادات', null, null, 'head'],
         line('اشتراكات', 'subscriptions'), line('مبيعات الزي', 'uniforms'), line('إيرادات أخرى', 'other'),
         line('إجمالي الإيرادات', 'revenue', 'total'),
-        ['المصروفات المدفوعة', null, null, 'head'],
+        ['المصروفات (تخص الفترة)', null, null, 'head'],
         ...categoriesUsed.map(key => [F.categoryName(key), cur.expenseByCategory.get(key) || 0, prev ? prev.expenseByCategory.get(key) || 0 : null, 'expense']),
-        line('إجمالي المصروفات', 'expenses', 'total expense'),
-        line('صافي التشغيل', 'net', 'total strong net'),
+        line('إجمالي المصروفات المدفوعة', 'expenses', 'total expense'),
+        line('صافي الربح', 'net', 'total strong net'),
+        line('فواتير تخص الفترة لم تُدفع بعد', 'due', 'muted expense'),
+        line('الصافي المتوقع بعد دفعها', 'expected', 'total net nobadge'),
+        ['الصندوق', null, null, 'head'],
+        line('رصيد أول الفترة', 'opening', 'muted nobadge'),
+        line('الإيرادات المحصّلة', 'revenue', 'nobadge'),
         line('التمويل والدعم', 'funding', 'nobadge'),
-        line('رصيد آخر الفترة', 'closing', 'total strong gold'),
-        line('مستحقات غير مدفوعة بنهاية الفترة', 'outstanding', 'muted')
+        line('المدفوعات الفعلية (بتاريخ الدفع)', 'cashOut', 'expense nobadge'),
+        line('رصيد آخر الفترة', 'closing', 'total strong gold')
       ];
-      const prevLabel = prev ? (prevList.length === 1 ? D.monthName(prevList[0]) : D.monthName(prevList[0]) + ' – ' + D.monthName(prevList[prevList.length - 1])) : '';
       const statement = statementTable(lines, prev, label, prevLabel, cur);
       state.output = {
         title: 'الملخص المالي · ' + period.label, moneyColumn: undefined,
@@ -591,44 +602,138 @@
           return [name, value == null ? '' : sign * value / 100, ...(prev ? [before == null ? '' : sign * before / 100] : [])];
         })
       };
-      // جدول تطوّر كل الشهور مع الإقفال
       const canClose = model.missing.indexOf('إقفال الشهر') < 0;
       const monthRows = model.months.slice().reverse().map(month => {
         const s = model.byMonth.get(month), closed = model.closures.get(month);
-        const finished = month < currentMonth;
         const action = !canClose ? '—' : closed
           ? '<span class="st st-ok">مُقفل</span> <button class="btn btn-ghost btn-sm" type="button" data-super-fin-reopen="' + month + '">إعادة فتح</button>'
-          : finished ? '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-close="' + month + '">إقفال الشهر</button>' : '<span class="st st-info">جارٍ</span>';
-        const real = F.profit(model, [month]);
-        return '<tr><th scope="row">' + escape(s.label) + '</th><td class="fnum">' + amount(s.revenue) + '</td><td class="fnum">' + amount(s.expenses) + '</td><td class="fnum">' + amount(real ? real.realNet : s.net) + '</td><td class="fnum">' +
-          amount(s.funding) + '</td><td class="fnum fstrong">' + amount(s.closing) + '</td><td class="fnum">' + amount(s.outstanding) + '</td><td>' + action + '</td></tr>';
+          : month < currentMonth ? '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-close="' + month + '">إقفال الشهر</button>' : '<span class="st st-info">جارٍ</span>';
+        return '<tr><th scope="row">' + escape(s.label) + '</th><td class="fnum">' + amount(s.revenue) + '</td><td class="fnum">' + amount(s.expenses) + '</td><td class="fnum fstrong">' + amount(s.net) +
+          '</td><td class="fnum">' + amount(s.due) + '</td><td class="fnum">' + amount(s.closing) + '</td><td>' + action + '</td></tr>';
       }).join('');
       const monthsTable = '<div class="ftable-wrap fin-months" role="region" aria-label="تطوّر الشهور" tabindex="0"><table class="ftable"><thead><tr><th scope="col">الشهر</th><th scope="col" class="fnum">الإيرادات</th>' +
-        '<th scope="col" class="fnum">المصروفات المدفوعة</th><th scope="col" class="fnum">صافي الربح</th><th scope="col" class="fnum">التمويل</th><th scope="col" class="fnum">رصيد آخر الشهر</th><th scope="col" class="fnum">مستحقات</th><th scope="col">الحالة</th></tr></thead><tbody>' +
-        monthRows + '</tbody></table></div><p class="super-note">الشهر المُقفل لا تُعدَّل حركاته (دفعات ومصروفات وعُهد) حتى يُعاد فتحه.</p>';
-      const dueNow = model.obligations.filter(row => row.status === 'due');
-      const reviewItems = [
-        ...dueNow.map(row => ['التزام غير مدفوع', row.description + ' · ' + amountFmt.format(Number(row.amount)) + ' ر.س.', 'expenses']),
-        ...model.review.map(entry => ['دفعة بلا لاعب مسجّل', entry.ref + ' · ' + entry.who + ' · ' + amountFmt.format(entry.amount / 100) + ' ر.س.', 'revenue']),
-        ...model.entries.filter(entry => entry.source === 'manual' && entry.type === 'subscription' && !entry.player_id)
-          .map(entry => ['اشتراك قبل المنصة غير مربوط بلاعب', entry.who + ' · ' + amountFmt.format(entry.amount / 100) + ' ر.س.', 'revenue'])
-      ];
-      const reviewCard = card('تحتاج مراجعة', reviewItems.length ? '<ul class="fin-review">' + reviewItems.map(([kind, text, view]) =>
-        '<li><span class="st st-warn">' + kind + '</span><span>' + escape(text) + '</span><button class="btn btn-ghost btn-sm" type="button" data-super-fin-view="' + view + '">عرض</button></li>').join('') + '</ul>'
-        : empty('كل الحركات مكتملة ومطابقة.'));
-      return header + finCards(tiles, 'fcards-statement') + profitSection(model, list, prevList) +
-        card('قائمة الدخل · ' + escape(label), exportButtons() + statement +
-          '<p class="super-note">كل حركة محسوبة بتاريخها الفعلي، وما قبل 1 نوفمبر 2026 محسوب في نوفمبر (شهر التأسيس). التمويل لا يدخل في صافي التشغيل، والمستحقات غير المدفوعة لا تُخصم من الصندوق حتى تُدفع.</p>') +
-        '<div class="grid grid-2 super-section">' + card('المصروفات حسب الفئة', categorySplit(model.entries.filter(entry => entry.type === 'expense' && list.includes(entry.month)))) +
-        card('مصادر الأموال', sourceSplit(cur)) + '</div>' +
-        '<div class="super-section">' + card('تطوّر الشهور', monthsTable) + '</div>' +
-        '<div class="super-section">' + reviewCard + '</div>';
+        '<th scope="col" class="fnum">المصروفات</th><th scope="col" class="fnum">صافي الربح</th><th scope="col" class="fnum">لم يُدفع</th><th scope="col" class="fnum">رصيد الصندوق</th><th scope="col">الحالة</th></tr></thead><tbody>' +
+        monthRows + '</tbody></table></div><p class="super-note">الشهر المُقفل لا تُعدَّل حركاته حتى يُعاد فتحه.</p>';
+      const paidInPeriod = model.entries.filter(entry => entry.type === 'expense' && list.includes(entry.month));
+      return header + hero + attentionCard(model, list) +
+        '<div class="grid grid-2 super-section">' + card('أين ذهب المال؟', moneyFlow(cur)) + card('المصروفات حسب الفئة', categorySplit(paidInPeriod)) + '</div>' +
+        '<div class="super-section">' + indicators(model, list, cur) + '</div>' +
+        '<details class="card fin-more"><summary>قائمة الدخل التفصيلية <small>للمحاسب: كل بند مع المقارنة بالفترة السابقة</small></summary>' + exportButtons() + statement +
+        '<p class="super-note">الإيراد يُحسب بتاريخ استلامه. المصروف يُحسب في أرباح الشهر الذي يخصّه حتى لو دُفع لاحقًا، ويخرج من الصندوق بتاريخ دفعه الفعلي. التمويل يدخل الصندوق ولا يُحسب ربحًا. ما قبل 1 نوفمبر 2026 محسوب في نوفمبر.</p></details>' +
+        '<details class="card fin-more"><summary>تطوّر الشهور وإقفال الشهر</summary>' + monthsTable + '</details>';
+    }
+
+    /* ---------- الحركات: كل الداخل والخارج في قائمة واحدة ---------- */
+    const moveKinds = { in: 'الإيرادات', out: 'المصروفات', fund: 'التمويل', due: 'لم يُدفع' };
+    const moveTags = { in: 'دخل', out: 'مصروف', fund: 'تمويل', due: 'لم يُدفع' };
+    function financeMoves(data) {
+      const model = data.model, period = data.period, list = periodMonths(period), set = new Set(list);
+      const header = financeNav(period) + missingNote(model);
+      const shortDay = day => dayFormat.format(new Date(day + 'T00:00Z'));
+      const describe = entry => {
+        if (entry.type === 'subscription') return [entry.who, (entry.source === 'manual' ? 'اشتراك قبل المنصة' : 'اشتراك ' + (entry.kind === 'renewal' ? 'تجديد' : 'جديد')) +
+          (entry.ref && entry.source !== 'manual' ? ' · طلب ' + entry.ref : '') + (methodNames[entry.method] ? ' · ' + methodNames[entry.method] : '')];
+        if (entry.type === 'uniform') return [entry.who, 'زي مقاس ' + entry.kind + (entry.ref ? ' · طلب ' + entry.ref : ' · بيع مباشر')];
+        if (entry.type === 'expense') return [entry.ref, F.categoryName(entry.category) + (entry.fixed ? ' · بند ثابت' : '') + (entry.source === 'custody' ? ' · من العُهدة' : '') +
+          (entry.cashMonth !== entry.month ? ' · يخص ' + D.monthName(entry.month) + ' ودُفع ' + shortDay(entry.day) : '')];
+        return [entry.ref, (entry.type === 'funding' ? 'تمويل ودعم' : 'إيراد آخر') + (entry.who && entry.who !== '—' ? ' · ' + entry.who : '')];
+      };
+      const all = [
+        ...model.entries.filter(entry => set.has(entry.month)).map(entry => {
+          const [title, sub] = describe(entry);
+          return { kind: entry.type === 'expense' ? 'out' : entry.type === 'funding' ? 'fund' : 'in', day: entry.day, amount: entry.type === 'expense' ? -entry.amount : entry.amount, title, sub, id: '' };
+        }),
+        ...(model.unpaid || []).filter(row => set.has(F.monthOf(row.report_month))).map(row => ({
+          kind: 'due', day: row.report_month, amount: -F.cents(row.amount), title: row.description,
+          sub: F.categoryName(row.category) + (row.recurring_id ? ' · بند ثابت' : '') + ' · يخص ' + D.monthName(row.report_month.slice(0, 7)), id: row.id
+        }))
+      ].sort((a, b) => b.day.localeCompare(a.day));
+      const f = state.mv, needle = normalize(f.q);
+      const rows = all.filter(row => (!f.kind || row.kind === f.kind) && (!needle || normalize(row.title + ' ' + row.sub).includes(needle)));
+      const count = kind => all.filter(row => row.kind === kind).length;
+      const sumOf = kind => all.filter(row => row.kind === kind).reduce((t, row) => t + row.amount, 0);
+      state.output = {
+        title: 'حركات المالية · ' + period.label, moneyColumn: undefined,
+        columns: ['التاريخ', 'البيان', 'التفاصيل', 'النوع', 'المبلغ (ريال)'],
+        rows: rows.map(row => [row.day, row.title, row.sub, moveTags[row.kind], row.amount / 100])
+      };
+      const chips = '<div class="fin-chips" role="group" aria-label="تصفية الحركات">' +
+        [['', 'الكل', all.length], ...Object.entries(moveKinds).map(([key, label]) => [key, label, count(key)]).filter(([, , n]) => n)].map(([key, label, n]) =>
+          '<button type="button" data-super-mv-kind="' + key + '" class="mv-' + (key || 'all') + (f.kind === key ? ' on' : '') + '" aria-pressed="' + (f.kind === key) + '">' + label + ' <small>' + num(n) + '</small></button>').join('') + '</div>';
+      const tools = '<form class="ftools" data-super-mv-filter><label class="fsearch"><span class="sr-only">بحث في الحركات</span><input type="search" name="q" maxlength="80" value="' +
+        escape(f.q) + '" placeholder="ابحث بالاسم أو البيان أو رقم الطلب…"></label><button class="btn btn-gold btn-sm">بحث</button></form>';
+      const actions = '<div class="fin-actions"><button class="btn btn-gold btn-sm" type="button" data-super-fin-add>+ إضافة مصروف</button>' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-income>+ تسجيل إيراد أو تمويل</button>' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-view="revenue">تفاصيل اشتراكات المنصة</button></div>';
+      const totals = '<div class="mv-totals"><span class="mv-in">دخل ' + amount(sumOf('in')) + '</span><span class="mv-out">صرف ' + amount(-sumOf('out')) + '</span>' +
+        (sumOf('fund') ? '<span class="mv-fund">تمويل ' + amount(sumOf('fund')) + '</span>' : '') + (sumOf('due') ? '<span class="mv-due">لم يُدفع ' + amount(-sumOf('due')) + '</span>' : '') + '</div>';
+      const tableOf = slice => '<div class="ftable-wrap" role="region" aria-label="الحركات" tabindex="0"><table class="ftable mv-table"><thead><tr><th scope="col">التاريخ</th><th scope="col">البيان</th><th scope="col">النوع</th>' +
+        '<th scope="col" class="fnum">المبلغ <small>ر.س.</small></th></tr></thead><tbody>' + slice.map(row =>
+          '<tr class="mv-row mv-' + row.kind + '"><td>' + (row.kind === 'due' ? '<span class="fday"><b>' + escape(D.monthName(row.day.slice(0, 7))) + '</b><small>يخص الشهر</small></span>' : dayCell(row.day)) +
+          '</td><td class="fdesc"><b>' + escape(row.title) + '</b><small>' + escape(row.sub) + '</small></td><td><span class="mv-tag">' + moveTags[row.kind] + '</span>' +
+          (row.kind === 'due' ? ' <button class="btn btn-gold btn-sm" type="button" data-super-fin-pay="' + escape(row.id) + '">تم الدفع</button>' : '') +
+          '</td><td class="fnum mv-amt">' + (row.amount > 0 ? '<span class="mv-plus">+</span>' : '') + amount(row.amount) + '</td></tr>').join('') + '</tbody></table></div>';
+      return header + '<section class="card">' + actions + totals + chips + tools + (rows.length ? exportButtons() + pagination('moves', rows, tableOf)
+        : empty(all.length ? 'لا توجد حركات مطابقة.' : 'لا توجد حركات في الفترة.')) +
+        '<p class="super-note">المصروف يظهر في الشهر الذي يخصّه؛ وإن دُفع في شهر آخر يُذكر تاريخ دفعه تحت البيان.</p></section>';
+    }
+
+    /* ---------- المصروفات الشهرية الثابتة ---------- */
+    function financeFixed(data) {
+      state.output = null;
+      const model = data.model, period = data.period;
+      const header = financeNav(period) + missingNote(model);
+      if (!model.recurring) return header + card('المصروفات الشهرية الثابتة', empty('هذا القسم يعمل بعد تحديث قاعدة البيانات.'));
+      const month = period.all ? currentMonth : periodMonths(period).slice(-1)[0] || currentMonth;
+      const stat = model.byMonth.get(month);
+      const fixed = F.fixedFor(model, month), next = F.fixedFor(model, F.monthAt(currentMonth, 1));
+      const p = F.profit(model, [month]);
+      const need = p && p.avgSub && fixed.total ? Math.ceil(fixed.total / p.avgSub) : null;
+      const cards = finCards([
+        { label: 'المصروفات الثابتة شهريًا', value: fixed.total, tone: 'gold', hero: true, sub: num(fixed.list.length) + ' بند فعّال في ' + D.monthName(month) },
+        { label: 'مدفوع من مصروفات ' + D.monthName(month), value: stat ? stat.expenses : 0, tone: 'red', sub: stat && stat.fixedExpenses ? 'منها ثابتة ' + amountFmt.format(stat.fixedExpenses / 100) + ' ر.س.' : '' },
+        { label: 'لم يُدفع بعد', value: stat ? stat.due : 0, tone: stat && stat.due ? 'amber' : 'green', sub: stat && stat.dueCount ? num(stat.dueCount) + ' فاتورة' : 'لا توجد' },
+        { label: 'نقطة التعادل', text: need == null ? '—' : num(need) + ' اشتراك', tone: 'blue', sub: need == null ? 'تظهر بعد تسجيل اشتراكات وبنود ثابتة' : 'لتغطية الثابت بمتوسط ' + amountFmt.format(Math.round(p.avgSub / 100)) + ' ر.س.' },
+        { label: 'المتوقع للشهر القادم', value: next.total, tone: 'blue', sub: 'مصروفات ثابتة · ' + D.monthName(F.monthAt(currentMonth, 1)) }
+      ], 'fcards-fixed');
+      // فواتير ومصروفات الشهر
+      const order = row => row.status === 'due' ? 0 : row.recurring_id ? 1 : 2;
+      const monthRows = model.expenseRows.filter(row => F.monthOf(row.report_month) === month).sort((a, b) => order(a) - order(b) || Number(b.amount) - Number(a.amount));
+      const bills = monthRows.length ? '<div class="ftable-wrap" role="region" aria-label="مصروفات الشهر" tabindex="0"><table class="ftable"><thead><tr><th scope="col">البيان</th><th scope="col">الفئة</th>' +
+        '<th scope="col">الحالة</th><th scope="col" class="fnum">المبلغ <small>ر.س.</small></th><th scope="col">إجراء</th></tr></thead><tbody>' + monthRows.map(row => {
+          const due = row.status === 'due';
+          const status = due ? '<span class="st st-warn">لم يُدفع</span>' : '<span class="st st-ok">مدفوع</span><small class="fsub">' + escape(fmt(row.paid_on)) + '</small>';
+          const act = due ? '<button class="btn btn-gold btn-sm" type="button" data-super-fin-pay="' + escape(row.id) + '">تم الدفع</button> ' +
+            '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-edit="' + escape(row.id) + '">تعديل</button> ' +
+            '<button class="btn btn-ghost btn-sm fin-danger" type="button" data-super-fin-del="' + escape(row.id) + '">حذف</button>'
+            : row.settled_at ? '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-unpay="' + escape(row.id) + '">لم يُدفع</button>' : '<small class="muted">سجّله المدرب</small>';
+          return '<tr' + (due ? ' class="frow-due"' : '') + '><td class="fdesc"><b>' + escape(row.description) + '</b>' + (row.recurring_id ? '<small><span class="fx-tag">ثابت</span></small>' : '') + '</td><td>' + catChip(row.category || 'other') +
+            '</td><td>' + status + '</td><td class="fnum">' + amount(F.cents(row.amount)) + '</td><td class="fact">' + act + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : empty('لا توجد مصروفات تخص ' + D.monthName(month) + ' بعد.');
+      const billsCard = '<section class="card"><div class="fcard-head"><h3>مصروفات ' + escape(D.monthName(month)) + '</h3>' +
+        '<button class="btn btn-gold btn-sm" type="button" data-super-fin-add>+ إضافة بند لهذا الشهر</button></div>' + bills +
+        '<p class="super-note">البند الثابت ينزل تلقائيًا أول كل شهر كـ«لم يُدفع». يُخصم من أرباح الشهر الذي يخصّه حين تضغط «تم الدفع»، ويخرج من الصندوق بتاريخ الدفع.</p></section>';
+      // البنود الثابتة (القوالب)
+      const templates = model.recurring.slice().sort((a, b) => (b.active - a.active) || Number(b.amount) - Number(a.amount));
+      const list = templates.length ? '<ul class="fixed-list">' + templates.map(t => '<li class="fixed-item' + (t.active ? '' : ' off') + '" style="--cc:' + catColor(t.category) + '">' +
+        '<div class="fi-main"><b>' + escape(t.name) + '</b><div class="fi-meta">' + catChip(t.category) + '<span>يستحق يوم ' + num(t.due_day) + ' من كل شهر</span><span>من ' + escape(D.monthName(t.start_month.slice(0, 7))) +
+        (t.end_month ? ' حتى ' + escape(D.monthName(t.end_month.slice(0, 7))) : ' · مستمر') + '</span>' + (t.auto_paid ? '<span class="fx-tag auto">يُدفع تلقائيًا</span>' : '') +
+        (t.active ? '' : '<span class="st st-off">موقوف</span>') + '</div>' + (t.note ? '<small class="muted">' + escape(t.note) + '</small>' : '') + '</div>' +
+        '<div class="fi-amt">' + amount(F.cents(t.amount)) + '<em>ر.س. / شهر</em></div>' +
+        '<div class="fi-act"><button class="btn btn-ghost btn-sm" type="button" data-super-rec-edit="' + escape(t.id) + '">تعديل</button>' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-super-rec-toggle="' + escape(t.id) + '" data-on="' + (t.active ? '0' : '1') + '">' + (t.active ? 'إيقاف' : 'تشغيل') + '</button></div></li>').join('') + '</ul>'
+        : '<div class="fixed-empty"><p>لا توجد بنود ثابتة بعد. أضف المصروفات التي تتكرر كل شهر (الإيجار، الاتصالات، الرواتب…) مرة واحدة، والمنصة تحسبها تلقائيًا كل شهر.</p></div>';
+      const templatesCard = '<section class="card"><div class="fcard-head"><h3>البنود الثابتة</h3><button class="btn btn-gold btn-sm" type="button" data-super-rec-new>+ بند ثابت جديد</button></div>' + list +
+        '<p class="super-note">تعديل مبلغ بند ثابت يسري من الشهر القادم، ولا يغيّر الشهور السابقة. لتغيير مبلغ هذا الشهر فقط استخدم «تعديل» في جدول مصروفات الشهر.</p></section>';
+      return header + cards + '<div class="super-section">' + billsCard + '</div><div class="super-section">' + templatesCard + '</div>';
     }
 
     /* ---------- الإيرادات ---------- */
     function finance(data) {
       const view = state.financeView;
-      const html = view === 'statement' ? financeStatement(data) : view === 'expenses' ? financeExpenses(data) : view === 'custody' ? financeCustody(data) : financeRevenue(data);
+      const views = { statement: financeStatement, moves: financeMoves, fixed: financeFixed, custody: financeCustody, revenue: financeRevenue };
+      if (!views[view]) state.financeView = 'statement';
+      const html = (views[view] || financeStatement)(data);
       return '<div class="fin-scope">' + html + '</div>';
     }
     function financeRevenue(data) {
@@ -700,58 +805,12 @@
         (extraRows ? '<div class="table-wrap super-table" role="region" aria-label="إيرادات أخرى وتمويل" tabindex="0"><table class="t"><thead><tr><th scope="col">التاريخ</th><th scope="col">النوع</th>' +
           '<th scope="col">البيان</th><th scope="col">الدافع</th><th scope="col">المبلغ</th></tr></thead><tbody>' + extraRows + '</tbody></table></div>' : empty('لا توجد إيرادات أخرى أو تمويل في الفترة.')) +
         '<p class="super-note">التمويل (مثل دعم سرج) يُضاف لرصيد الصندوق لكنه لا يُحسب إيراد تشغيل. اشتراكات ما قبل المنصة مسجّلة من الشيت الأصلي.</p>');
-      return financeNav(period) + missingNote(model) + finCards(tiles, 'fcards-revenue') +
+      return financeNav(period) + missingNote(model) + '<p class="fin-back"><button class="btn btn-ghost btn-sm" type="button" data-super-fin-view="moves">→ رجوع إلى الحركات</button></p>' + finCards(tiles, 'fcards-revenue') +
         '<p class="super-note">مبالغ الاشتراكات هي التي سجّلها المدرب لكل ابن منذ إضافة الطلب، ولو لم يسجّل وليّ الأمر حسابه بعد. الإيراد يُحسب بتاريخ الاستلام الفعلي، وما قبل 1 نوفمبر 2026 محسوب في نوفمبر.</p>' +
         '<div class="grid grid-2">' + card('اشتراكات المنصة حسب طريقة الدفع', methodChart) + card('جديد وتجديد', kindChart) + '</div>' +
         '<div class="super-section">' + extraCard + '</div>' +
         '<div class="super-section super-fin-ledger">' + card(state.output.title, filters + (rows.length ? exportButtons() : '') + outputTable(state.output, 'finance') + totalRow) + '</div>' +
         '<div class="super-section">' + subscriptionValueByStart(data.items) + '</div>';
-    }
-
-    /* ---------- المصروفات والالتزامات ---------- */
-    function financeExpenses(data) {
-      state.output = null;
-      const model = data.model, period = data.period;
-      const header = financeNav(period) + missingNote(model);
-      const inPeriod = entry => entry.month >= period.start.slice(0, 7) && entry.month <= period.through.slice(0, 7);
-      const paid = model.entries.filter(entry => entry.type === 'expense' && inPeriod(entry));
-      const list = periodMonths(period), prevList = previousMonths(list);
-      const prevPaid = prevList.length ? model.entries.filter(entry => entry.type === 'expense' && prevList.includes(entry.month)) : null;
-      const total = paid.reduce((t, entry) => t + entry.amount, 0);
-      const prevTotal = prevPaid ? prevPaid.reduce((t, entry) => t + entry.amount, 0) : null;
-      const fromCustody = paid.filter(entry => entry.source === 'custody').reduce((t, entry) => t + entry.amount, 0);
-      const largest = paid.reduce((top, entry) => !top || entry.amount > top.amount ? entry : top, null);
-      const byCat = [...paid.reduce((map, entry) => map.set(entry.category, (map.get(entry.category) || 0) + entry.amount), new Map())].sort((a, b) => b[1] - a[1]);
-      const dueRows = model.obligations.slice().sort((a, b) => (a.status === 'due' ? 0 : 1) - (b.status === 'due' ? 0 : 1) || b.report_month.localeCompare(a.report_month));
-      const dueList = dueRows.filter(row => row.status === 'due');
-      const dueTotal = dueList.reduce((sum, row) => sum + F.cents(row.amount), 0);
-      const days = Math.max(1, Math.round((new Date(period.through + 'T00:00Z') - new Date(period.start + 'T00:00Z')) / 864e5) + 1);
-      const cards = finCards([
-        { label: 'إجمالي المصروفات المدفوعة', value: total, tone: 'red', hero: true, sub: num(paid.length) + ' بند · متوسط البند ' + (paid.length ? amountFmt.format(Math.round(total / paid.length) / 100) : '0') + ' ر.س.',
-          badge: prevTotal != null ? changeBadge(total, prevTotal, true) : '' },
-        { label: 'أكبر فئة', text: byCat.length ? F.categoryName(byCat[0][0]) : '—', tone: 'amber', sub: byCat.length ? amountFmt.format(byCat[0][1] / 100) + ' ر.س. · ' + Math.round(byCat[0][1] / total * 100) + '% من المصروفات' : '' },
-        { label: 'أكبر بند', value: largest ? largest.amount : 0, tone: 'gold', sub: largest ? largest.ref : 'لا يوجد' },
-        { label: 'متوسط الصرف اليومي', value: Math.round(total / days / 100) * 100, tone: 'blue', sub: 'على ' + num(days) + ' يومًا' },
-        fromCustody ? { label: 'من عُهدة المدرب', value: fromCustody, tone: 'blue', sub: Math.round(fromCustody / total * 100) + '% من المصروفات' } : null,
-        { label: 'التزامات غير مدفوعة', value: dueTotal, tone: dueTotal ? 'amber' : 'green', sub: dueList.length ? num(dueList.length) + ' بند بانتظار الدفع' : 'لا توجد' }
-      ], 'fcards-expenses');
-      const canManage = !model.missing.includes('الالتزامات المستحقة');
-      const dueTable = dueRows.length ? '<div class="ftable-wrap" role="region" aria-label="الالتزامات" tabindex="0"><table class="ftable"><thead><tr><th scope="col">عن شهر</th><th scope="col">البيان</th>' +
-        '<th scope="col">الفئة</th><th scope="col">الحالة</th><th scope="col" class="fnum">المبلغ <small>ر.س.</small></th><th scope="col">إجراء</th></tr></thead><tbody>' + dueRows.map(row =>
-          '<tr' + (row.status === 'due' ? ' class="frow-due"' : '') + '><td><b>' + escape(D.monthName(row.report_month.slice(0, 7))) + '</b></td><td class="fdesc"><b>' + escape(row.description) + '</b></td><td>' + catChip(row.category) +
-          '</td><td>' + (row.status === 'due' ? '<span class="st st-warn">لم يُدفع</span>' : '<span class="st st-ok">مدفوع</span><small class="fsub">' + escape(fmt(row.paid_on)) + '</small>') +
-          '</td><td class="fnum">' + amount(F.cents(row.amount)) + '</td><td>' + (!canManage ? '—' : row.status === 'due'
-            ? '<button class="btn btn-gold btn-sm" type="button" data-super-fin-pay="' + escape(row.id) + '">تم الدفع</button>'
-            : '<button class="btn btn-ghost btn-sm" type="button" data-super-fin-unpay="' + escape(row.id) + '">لم يُدفع</button>') + '</td></tr>').join('') +
-        '</tbody></table></div>' : empty('لا توجد التزامات مسجّلة.');
-      const obligations = '<section class="card"><div class="fcard-head"><h3>الالتزامات (الإيجار وغيره)</h3>' +
-        (canManage ? '<button class="btn btn-gold btn-sm" type="button" data-super-fin-obligation>إضافة التزام</button>' : '') + '</div>' +
-        dueTable + '<p class="super-note">الالتزام لا يُخصم من الصندوق حتى تضغط «تم الدفع» وتحدّد تاريخ الدفع؛ عندها يدخل في مصروفات الشهر الذي دُفع فيه.</p></section>';
-      const ledger = expenseLedger(paid);
-      return header + cards +
-        '<div class="super-section">' + card('توزيع المصروفات', categorySplit(paid)) + '</div>' +
-        '<div class="super-section">' + obligations + '</div>' +
-        '<div class="super-section">' + card('سجل المصروفات المدفوعة', ledger) + '</div>';
     }
 
     function financeCustody(data) {
@@ -779,21 +838,52 @@
     }
 
     /* ---------- نوافذ إجراءات المالية ---------- */
+    const catOptions = () => Object.entries(expenses.categories).map(([key, label]) => [key, label]);
+    const selectedMonth = () => periodSelection.mode === 'all' ? currentMonth : periodSelection.month;
     function financeForm(kind, id) {
       const today = now;
+      const model = state.dataset.model;
       if (kind === 'pay') {
-        const row = state.dataset.model.obligations.find(item => item.id === id);
+        const row = model.obligations.find(item => item.id === id);
         if (!row) return;
-        shellDialog('تأكيد دفع التزام', '<p>' + escape(row.description) + ' · <b><bdi>' + escape(sar(F.cents(row.amount))) + '</bdi></b></p>' +
-          '<form class="super-tools fin-form" data-super-fin-form="pay" data-id="' + escape(id) + '"><label>تاريخ الدفع<input type="date" name="day" required max="' + today + '" value="' + today + '"></label>' +
+        const month = D.monthName(row.report_month.slice(0, 7));
+        shellDialog('تأكيد دفع فاتورة', '<p class="fin-dialog-lead"><b>' + escape(row.description) + '</b> · <bdi>' + escape(sar(F.cents(row.amount))) + '</bdi></p>' +
+          '<p class="super-note">يُخصم من أرباح <b>' + escape(month) + '</b> (الشهر الذي يخصّه)، ويخرج من الصندوق بتاريخ الدفع الذي تختاره.</p>' +
+          '<form class="super-tools fin-form" data-super-fin-form="pay" data-id="' + escape(id) + '" data-month="' + escape(month) + '"><label>تاريخ الدفع<input type="date" name="day" required max="' + today + '" value="' + today + '"></label>' +
           '<p class="form-error" role="alert"></p><button class="btn btn-gold btn-sm">تأكيد الدفع</button></form>');
-      } else if (kind === 'obligation') {
-        const options = Object.entries(expenses.categories).map(([key, label]) => [key, label]);
-        shellDialog('إضافة التزام مستحق', '<form class="super-tools fin-form" data-super-fin-form="obligation">' +
-          '<label>البيان<input name="description" maxlength="180" required placeholder="مثال: إيجار شهر 12/2026"></label>' +
-          labelSelect('الفئة', 'category', options, 'rent') +
-          '<label>المبلغ (ريال)<input name="amount" type="number" min="0.01" step="0.01" required></label>' +
-          '<label>عن شهر<input name="month" type="month" required value="' + currentMonth + '"></label>' +
+      } else if (kind === 'add') {
+        shellDialog('إضافة مصروف', '<form class="super-tools fin-form" data-super-fin-form="add">' +
+          '<label>البيان<input name="description" maxlength="180" required placeholder="مثال: صيانة شبكة الملعب"></label>' +
+          labelSelect('الفئة', 'category', catOptions(), 'other') +
+          '<label>المبلغ (ريال)<input name="amount" type="number" min="0.01" step="0.01" required inputmode="decimal"></label>' +
+          '<label>يخص شهر<input name="month" type="month" required value="' + selectedMonth() + '" min="' + F.START_MONTH + '"></label>' +
+          '<fieldset class="fin-radio"><legend>الحالة</legend><label><input type="radio" name="status" value="paid" checked> مدفوع</label>' +
+          '<label><input type="radio" name="status" value="due"> لم يُدفع بعد</label></fieldset>' +
+          '<label data-paid-day>تاريخ الدفع<input name="day" type="date" max="' + today + '" value="' + today + '"></label>' +
+          '<p class="form-error" role="alert"></p><button class="btn btn-gold btn-sm">حفظ</button></form>');
+      } else if (kind === 'edit') {
+        const row = model.unpaid.find(item => item.id === id);
+        if (!row) return;
+        shellDialog('تعديل فاتورة لم تُدفع', '<form class="super-tools fin-form" data-super-fin-form="edit" data-id="' + escape(id) + '">' +
+          '<label>البيان<input name="description" maxlength="180" required value="' + escape(row.description) + '"></label>' +
+          labelSelect('الفئة', 'category', catOptions(), row.category || 'other') +
+          '<label>المبلغ (ريال)<input name="amount" type="number" min="0.01" step="0.01" required value="' + escape(row.amount) + '"></label>' +
+          '<p class="super-note">التعديل على ' + escape(D.monthName(row.report_month.slice(0, 7))) + ' فقط، ولا يغيّر البند الثابت.</p>' +
+          '<p class="form-error" role="alert"></p><button class="btn btn-gold btn-sm">حفظ</button></form>');
+      } else if (kind === 'rec') {
+        const t = id ? (model.recurring || []).find(item => item.id === id) : null;
+        if (id && !t) return;
+        shellDialog(t ? 'تعديل بند ثابت' : 'بند ثابت جديد', '<form class="super-tools fin-form" data-super-fin-form="rec"' + (t ? ' data-id="' + escape(t.id) + '"' : '') + '>' +
+          '<label>اسم البند<input name="name" maxlength="120" required placeholder="مثال: إيجار الملعب" value="' + escape(t ? t.name : '') + '"></label>' +
+          labelSelect('الفئة', 'category', catOptions(), t ? t.category : 'rent') +
+          '<label>المبلغ الشهري (ريال)<input name="amount" type="number" min="0.01" step="0.01" required inputmode="decimal" value="' + escape(t ? t.amount : '') + '"></label>' +
+          '<label>يستحق يوم<input name="due_day" type="number" min="1" max="28" required value="' + escape(t ? t.due_day : 1) + '"></label>' +
+          '<label>يبدأ من شهر<input name="start" type="month" required min="' + F.START_MONTH + '" value="' + (t ? t.start_month.slice(0, 7) : currentMonth) + '"' + (t && t.generated_through ? ' readonly' : '') + '></label>' +
+          '<label>ينتهي في شهر <small>(اختياري)</small><input name="end" type="month" value="' + (t && t.end_month ? t.end_month.slice(0, 7) : '') + '"></label>' +
+          '<label class="fin-check"><input type="checkbox" name="auto"' + (t && t.auto_paid ? ' checked' : '') + '> يُعتبر مدفوعًا تلقائيًا في يوم استحقاقه <small>(للاشتراكات التي تُسحب تلقائيًا)</small></label>' +
+          '<label>ملاحظة <small>(اختياري)</small><input name="note" maxlength="300" value="' + escape(t && t.note ? t.note : '') + '"></label>' +
+          (t ? '<p class="super-note">تعديل المبلغ يسري من الشهر القادم؛ الشهور السابقة لا تتغيّر.</p>'
+            : '<p class="super-note">إذا اخترت شهرًا سابقًا، ينزل البند في كل شهر منذ ذلك الشهر. تأكّد أنه غير مسجّل يدويًا في تلك الشهور حتى لا يتكرر.</p>') +
           '<p class="form-error" role="alert"></p><button class="btn btn-gold btn-sm">حفظ</button></form>');
       } else if (kind === 'income') {
         shellDialog('تسجيل إيراد أو تمويل', '<form class="super-tools fin-form" data-super-fin-form="income">' +
@@ -806,28 +896,61 @@
           '<p class="form-error" role="alert"></p><button class="btn btn-gold btn-sm">حفظ</button></form>');
       }
     }
-    const dbError = error => /مُقفل|المستقبل|غير موجود|غير مصرّح|إقفال/.test(error?.message || '') ? error.message : 'تعذّر الحفظ. حاول مرة أخرى.';
-    async function financeAction(run, failTarget) {
+    const dbError = error => /مُقفل|المستقبل|غير موجود|غير مصرّح|إقفال|مدفوع بالفعل/.test(error?.message || '') ? error.message : 'تعذّر الحفظ. حاول مرة أخرى.';
+    function notify(text) {
+      const box = document.getElementById('toast');
+      if (!box || !text) return;
+      box.textContent = text; box.classList.add('show');
+      clearTimeout(notify.timer); notify.timer = setTimeout(() => box.classList.remove('show'), 4200);
+    }
+    async function financeAction(run, failTarget, message) {
       try {
         const { error } = await run();
         if (error) throw error;
         if (dialog.open) dialog.close();
         await load();
+        notify(message);
       } catch (error) {
         console.error(error);
         if (failTarget) failTarget.textContent = dbError(error); else window.alert(dbError(error));
       }
     }
+    const missingFn = error => error && (error.code === 'PGRST202' || /function .* does not exist|Could not find the function/i.test(error.message || ''));
     async function submitFinanceForm(form) {
-      const values = new FormData(form), err = form.querySelector('[role="alert"]'), btn = form.querySelector('button');
+      const values = new FormData(form), err = form.querySelector('[role="alert"]'), btn = form.querySelector('button:not([type="button"])');
       if (btn.disabled) return;
       btn.disabled = true;
       const kind = form.dataset.superFinForm;
-      if (kind === 'pay') await financeAction(() => sb.rpc('finance_set_expense_paid', { p_id: form.dataset.id, p_paid: true, p_paid_on: values.get('day') }), err);
-      if (kind === 'obligation') await financeAction(() => sb.rpc('finance_add_obligation', { p_description: String(values.get('description')).trim(),
-        p_category: values.get('category'), p_amount: Number(values.get('amount')), p_month: values.get('month') + '-01' }), err);
-      if (kind === 'income') await financeAction(() => sb.from('academy_income').insert({ kind: values.get('kind'), description: String(values.get('description')).trim(),
-        payer_name: String(values.get('payer') || '').trim() || null, amount: Number(values.get('amount')), received_on: values.get('day'), method: values.get('method') || null }), err);
+      const text = name => String(values.get(name) || '').trim();
+      if (kind === 'pay') {
+        const day = values.get('day');
+        await financeAction(() => sb.rpc('finance_set_expense_paid', { p_id: form.dataset.id, p_paid: true, p_paid_on: day }), err,
+          'تم الدفع ✓ خُصم من أرباح ' + form.dataset.month + '، وخرج من الصندوق بتاريخ ' + fmt(day));
+      }
+      if (kind === 'add') {
+        const paid = values.get('status') === 'paid';
+        const args = { p_description: text('description'), p_category: values.get('category'), p_amount: Number(values.get('amount')), p_month: values.get('month') + '-01' };
+        const day = paid ? values.get('day') || now : null;
+        await financeAction(async () => {
+          const result = await sb.rpc('finance_add_expense', { ...args, p_paid_on: day });
+          if (!missingFn(result.error)) return result;
+          // قبل تحديث القاعدة: التزام ثم دفعه
+          const added = await sb.rpc('finance_add_obligation', args);
+          if (added.error || !paid) return added;
+          return sb.rpc('finance_set_expense_paid', { p_id: added.data, p_paid: true, p_paid_on: day });
+        }, err, 'أُضيف المصروف إلى ' + D.monthName(values.get('month')) + (paid ? '' : ' كفاتورة لم تُدفع'));
+      }
+      if (kind === 'edit') await financeAction(() => sb.rpc('finance_update_due', { p_id: form.dataset.id, p_description: text('description'),
+        p_category: values.get('category'), p_amount: Number(values.get('amount')) }), err, 'تم تعديل الفاتورة');
+      if (kind === 'rec') {
+        const end = values.get('end');
+        await financeAction(() => sb.rpc('finance_save_recurring', { p_id: form.dataset.id || null, p_name: text('name'), p_category: values.get('category'),
+          p_amount: Number(values.get('amount')), p_due_day: Number(values.get('due_day')), p_start_month: values.get('start') + '-01',
+          p_end_month: end ? end + '-01' : null, p_auto_paid: values.get('auto') === 'on', p_note: text('note') || null }), err,
+          form.dataset.id ? 'حُفظ البند الثابت ✓' : 'أُضيف البند الثابت ✓ وسينزل تلقائيًا كل شهر');
+      }
+      if (kind === 'income') await financeAction(() => sb.from('academy_income').insert({ kind: values.get('kind'), description: text('description'),
+        payer_name: text('payer') || null, amount: Number(values.get('amount')), received_on: values.get('day'), method: values.get('method') || null }), err, 'سُجّل الإيراد ✓');
       btn.disabled = false;
     }
 
@@ -1021,17 +1144,18 @@
         load(control.dataset.superTab);
       }
       if (control.hasAttribute('data-super-refresh')) load();
-      if (control.hasAttribute('data-super-exp-cat') && state.tab === 'finance') {
-        state.exp.cat = control.dataset.superExpCat;
+      if (control.hasAttribute('data-super-mv-kind') && state.tab === 'finance') {
+        state.mv.kind = control.dataset.superMvKind;
+        state.page.moves = 0;
         render();
         return;
       }
       if (control.dataset.superFinMonth && state.tab === 'finance') {
-        const value = control.dataset.superFinMonth;
-        if (value === 'all') periodSelection.mode = 'all';
-        else { periodSelection.mode = 'month'; periodSelection.month = value; }
-        state.page = {};
-        load();
+        pickFinanceMonth(control.dataset.superFinMonth);
+        return;
+      }
+      if (control.hasAttribute('data-super-fin-report') && state.tab === 'finance' && state.dataset?.model) {
+        openFinanceReport();
         return;
       }
       if (control.dataset.superFinView && state.tab === 'finance' && can('finance')) {
@@ -1043,10 +1167,22 @@
       if (state.tab === 'finance' && can('finance')) {
         const d = control.dataset;
         if (d.superFinPay) financeForm('pay', d.superFinPay);
-        if (d.superFinObligation !== undefined) financeForm('obligation');
+        if (d.superFinAdd !== undefined) financeForm('add');
         if (d.superFinIncome !== undefined) financeForm('income');
-        if (d.superFinUnpay && window.confirm('إرجاع هذا الالتزام إلى «لم يُدفع»؟ سيُحذف من مصروفات الشهر الذي دُفع فيه.')) {
-          financeAction(() => sb.rpc('finance_set_expense_paid', { p_id: d.superFinUnpay, p_paid: false }));
+        if (d.superFinEdit) financeForm('edit', d.superFinEdit);
+        if (d.superRecNew !== undefined) financeForm('rec');
+        if (d.superRecEdit) financeForm('rec', d.superRecEdit);
+        if (d.superRecToggle) {
+          const on = d.on === '1';
+          if (window.confirm(on ? 'تشغيل هذا البند الثابت من جديد؟ سينزل من الشهر الحالي.' : 'إيقاف هذا البند الثابت؟ لن ينزل في الشهور القادمة، والشهور السابقة تبقى كما هي.')) {
+            financeAction(() => sb.rpc('finance_toggle_recurring', { p_id: d.superRecToggle, p_active: on }), null, on ? 'تم تشغيل البند' : 'تم إيقاف البند');
+          }
+        }
+        if (d.superFinDel && window.confirm('حذف هذه الفاتورة غير المدفوعة من هذا الشهر؟')) {
+          financeAction(() => sb.rpc('finance_delete_due', { p_id: d.superFinDel }), null, 'حُذفت الفاتورة');
+        }
+        if (d.superFinUnpay && window.confirm('إرجاع هذا البند إلى «لم يُدفع»؟ سيُحذف من الأرباح والصندوق حتى يُدفع من جديد.')) {
+          financeAction(() => sb.rpc('finance_set_expense_paid', { p_id: d.superFinUnpay, p_paid: false }), null, 'أُعيد البند إلى «لم يُدفع»');
         }
         if (d.superFinConfirm && window.confirm('تأكيد أن هذه الحركة تمت فعلًا؟ لا يستطيع المدرب تعديلها بعد التأكيد.')) {
           financeAction(() => sb.rpc('finance_confirm_custody', { p_id: d.superFinConfirm }));
@@ -1077,6 +1213,30 @@
         }
       }
     });
+    function pickFinanceMonth(value) {
+      if (value === 'all') periodSelection.mode = 'all';
+      else { periodSelection.mode = 'month'; periodSelection.month = value; }
+      state.page = {};
+      load();
+    }
+    shell.addEventListener('change', event => {
+      const target = event.target;
+      if (target.matches('[data-super-fin-pick]') && state.tab === 'finance') pickFinanceMonth(target.value);
+      if (target.matches('[data-super-fin-form="add"] [name="status"]')) {
+        const day = target.form.querySelector('[data-paid-day]');
+        day.hidden = target.value !== 'paid';
+      }
+    });
+    // التقرير المالي المنسّق (صفحة A4 جاهزة للحفظ PDF)
+    function openFinanceReport() {
+      const data = state.dataset, model = data.model, period = data.period;
+      const list = periodMonths(period);
+      if (!list.length) return;
+      const prevList = previousMonths(list);
+      const actorName = id => { const a = data.actors.get(id); return a?.full_name || a?.username || 'المدرب'; };
+      window.AZM_FINANCE_REPORT.open({ model, list, prevList, label: period.label, prevLabel: prevList.length ? periodTitle(prevList) : '',
+        partial: list.includes(currentMonth), today: now, actorName, logo: new URL('../assets/azm-logo.png', location.href).href });
+    }
     shell.addEventListener('submit', event => {
       const form = event.target;
       if (form.matches('[data-super-fin-form]')) { event.preventDefault(); submitFinanceForm(form); return; }
@@ -1103,11 +1263,10 @@
         state.page.finance = 0;
         render();
       }
-      if (form.matches('[data-super-exp-filter]')) {
+      if (form.matches('[data-super-mv-filter]')) {
         event.preventDefault();
-        const values = new FormData(form);
-        state.exp.q = String(values.get('q') || '').trim();
-        state.exp.sort = values.get('sort') === 'amount' ? 'amount' : 'date';
+        state.mv.q = String(new FormData(form).get('q') || '').trim();
+        state.page.moves = 0;
         render();
         return;
       }
