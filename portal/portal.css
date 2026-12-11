@@ -575,6 +575,11 @@ table.t.wide { min-width: 760px; }
 .c-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .c-methods button { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
 .c-methods button.on { border-color: var(--gold); background: rgba(213, 166, 62, .16); color: var(--gold); }
+.c-methods.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 520px) { .c-methods.four { grid-template-columns: repeat(2, 1fr); } }
+.c-free-note { margin: 4px 0 8px; padding: 10px 12px; border-radius: 12px; background: rgba(213, 166, 62, .12); color: var(--gold); font-size: 13px; font-weight: 700; }
+.c-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.c-title-row .page-title { margin-bottom: 0; }
 .c-item { display: grid; gap: 10px; padding: 12px; margin-top: 10px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, .025); }
 .c-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .c-item-head b { color: var(--gold); }

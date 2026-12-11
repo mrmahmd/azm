@@ -63,7 +63,9 @@
       if (error) throw error;
       return data;
     }
-    const roster = () => all('players', 'id,member_no,full_name,group_id,status,created_at,parent_id', ['id']);
+    // guardian_name/phone: تواصل وليّ الأمر للاعب اللي أضافه الكابتن مباشرة (بدون حساب)
+    const roster = () => all('players', 'id,member_no,full_name,group_id,status,created_at,parent_id,guardian_name,guardian_phone', ['id'])
+      .catch(() => all('players', 'id,member_no,full_name,group_id,status,created_at,parent_id', ['id']));
     const groups = () => all('groups', 'id,name,is_active', ['id']);
     const parents = () => all('profiles', 'id,full_name,username', ['id'], query => query.eq('role', 'parent'));
     const parent = id => one('profiles', 'id,full_name,phone,status,last_login_at', id);
@@ -94,8 +96,9 @@
     }
     // كل اشتراك مدفوع (صف لكل ابن): المبلغ وطريقة الدفع والطلب، حتى لو ولي الأمر ما سجّلش
     function financeItems() {
-      return all('order_items', 'id,position,months,start_date,end_date,amount,is_offer,player_id,subscription_id,' +
-        'payment:payments(paid_at,recorded_by),order:salla_orders(order_no,method,kind,status,phone,created_at)', ['id']);
+      const base = 'id,position,months,start_date,end_date,amount,is_offer,player_id,subscription_id', join = ',payment:payments(paid_at,recorded_by),order:salla_orders(order_no,method,kind,status,phone,created_at)';
+      // is_free (اشتراك مجاني) جديد؛ قبل تحديث قاعدة البيانات نقرأ من غيره
+      return all('order_items', base + ',is_free' + join, ['id']).catch(() => all('order_items', base + join, ['id']));
     }
     async function activity() {
       const { data, error } = await sb.rpc('supervisor_activity');

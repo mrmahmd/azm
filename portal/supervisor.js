@@ -264,7 +264,7 @@
       return title(num(available.length) + ' مشترك') + form + pagination('players', available, rows => table(
         ['اللاعب', 'ولي الأمر', 'المجموعة', 'الاشتراك', 'الملف'],
         rows.map(({ player, state: subscriptionState }) => [
-          escape(player.full_name), escape(person(data.parents.get(player.parent_id))), escape(groupName(data, player.group_id)),
+          escape(player.full_name), escape(person(data.parents.get(player.parent_id) || (player.guardian_name ? { full_name: player.guardian_name + ' (بدون حساب)' } : null))), escape(groupName(data, player.group_id)),
           badge(subscriptionState), rowButton('player', player.id, 'عرض الملف')
         ])));
     }
@@ -566,7 +566,7 @@
       const prevLabel = prev ? periodTitle(prevList) : '';
       const margin = cur.revenue ? Math.round(cur.net / cur.revenue * 100) : null;
       const hero = '<section class="fhero">' +
-        heroStat('كم دخل؟', cur.revenue, 'in', num(cur.subscriptionCount) + ' اشتراك · ' + num(cur.uniformCount) + ' قطعة زي', prev ? changeBadge(cur.revenue, prev.revenue, false) : '') +
+        heroStat('كم دخل؟', cur.revenue, 'in', num(cur.subscriptionCount) + ' اشتراك' + (cur.freeCount ? ' + ' + num(cur.freeCount) + ' مجاني' : '') + ' · ' + num(cur.uniformCount) + ' قطعة زي', prev ? changeBadge(cur.revenue, prev.revenue, false) : '') +
         heroStat('كم صرفنا؟', cur.expenses, 'out', num(cur.expenseCount) + ' بند' + (cur.due ? ' · وفواتير لم تُدفع ' + amountFmt.format(cur.due / 100) : ''), prev ? changeBadge(cur.expenses, prev.expenses, true) : '') +
         heroStat('كم تبقّى؟', cur.net, cur.net >= 0 ? 'net' : 'loss', cur.net < 0 ? 'عجز في هذه الفترة' : margin == null ? 'صافي الربح' : 'صافي الربح · هامش ' + margin + '%', prev ? changeBadge(cur.net, prev.net, false) : '') +
         '</section>' +
@@ -631,8 +631,8 @@
       const header = financeNav(period) + missingNote(model);
       const shortDay = day => dayFormat.format(new Date(day + 'T00:00Z'));
       const describe = entry => {
-        if (entry.type === 'subscription') return [entry.who, (entry.source === 'manual' ? 'اشتراك قبل المنصة' : 'اشتراك ' + (entry.kind === 'renewal' ? 'تجديد' : 'جديد')) +
-          (entry.ref && entry.source !== 'manual' ? ' · طلب ' + entry.ref : '') + (methodNames[entry.method] ? ' · ' + methodNames[entry.method] : '')];
+        if (entry.type === 'subscription') return [entry.who, (entry.source === 'manual' ? 'اشتراك قبل المنصة' : entry.free ? 'اشتراك مجاني' : 'اشتراك ' + (entry.kind === 'renewal' ? 'تجديد' : entry.kind === 'direct' ? 'جديد · أضافه الكابتن' : 'جديد')) +
+          (entry.ref && entry.source !== 'manual' ? ' · طلب ' + entry.ref : '') + (!entry.free && methodNames[entry.method] ? ' · ' + methodNames[entry.method] : '')];
         if (entry.type === 'uniform') return [entry.who, 'زي مقاس ' + entry.kind + (entry.ref ? ' · طلب ' + entry.ref : ' · بيع مباشر')];
         if (entry.type === 'expense') return [entry.ref, F.categoryName(entry.category) + (entry.fixed ? ' · بند ثابت' : '') + (entry.source === 'custody' ? ' · من العُهدة' : '') +
           (entry.cashMonth !== entry.month ? ' · يخص ' + D.monthName(entry.month) + ' ودُفع ' + shortDay(entry.day) : '')];
@@ -780,8 +780,8 @@
         columns: ['تاريخ الاستلام', 'رقم الطلب', 'الطريقة', 'النوع', 'الابن', 'وليّ الأمر', 'المجموعة', 'المدة', 'من', 'إلى', 'المبلغ (ريال)', 'الحالة', 'سجّله'],
         rows: rows.map(item => {
           const player = data.playerIndex.get(item.player_id), parent = player && data.parents.get(player.parent_id), actor = data.actors.get(item.payment.recorded_by);
-          return [paidDay(item), item.order?.order_no || '—', methodNames[item.order?.method] || '—', item.order?.kind === 'renewal' ? 'تجديد' : 'جديد',
-            player?.full_name || 'الابن ' + item.position + ' (لم يُسجَّل)', parent?.full_name || item.order?.phone || '—',
+          return [paidDay(item), item.order?.order_no || '—', item.is_free ? 'مجاني' : methodNames[item.order?.method] || '—', item.order?.kind === 'renewal' ? 'تجديد' : item.order?.kind === 'direct' ? 'جديد (مباشر)' : 'جديد',
+            player?.full_name || 'الابن ' + item.position + ' (لم يُسجَّل)', parent?.full_name || player?.guardian_name || item.order?.phone || '—',
             player ? groupName(data, player.group_id) : '—', monthsNames[item.months] || '—', item.start_date || '—', item.end_date || '—',
             D.number(item.amount), finStates[finState(item)][0], actor?.full_name || actor?.username || '—'];
         })

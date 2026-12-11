@@ -96,12 +96,15 @@
     function waModal(title, intro, phone, msg) { if (isSupport) U.waModal(title, intro, phone, msg); else U.toast(title + ' ✓ والدعم الفني هيبلّغ ولي الأمر'); }
 
     /* ---------- البيانات ---------- */
+    const PLAYER_FIELDS = 'id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date, subscription_freezes(id, start_date, end_date))';
     async function loadData() {
       const since = shiftMonth(monthStart(today()), -3);
       const [groups, orders, players, sessions, reports, news, uniforms, coaches, startSet, regSet, orderKids, expenseSet, manageSet, priceSet] = await Promise.all([
         sb.from('groups').select('id, name, color, coach_id, is_active, group_slots(weekday, start_time, end_time)').eq('is_active', true).order('name'),
         sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, created_by, coach_id, request_id, request:registration_requests(status), order_items(id, position, months, start_date, end_date, amount, is_offer, player_id, subscription_id, payment_id, group_id)').order('created_at', { ascending: false }),
-        sb.from('players').select('id, full_name, birth_date, status, group_id, parent_id, created_at, parent:profiles!players_parent_id_fkey(id, full_name, username, phone, status), subscriptions(id, plan, start_date, end_date, subscription_freezes(id, start_date, end_date))').neq('status', 'archived').order('full_name'),
+        // guardian_name/phone للاعب اللي أضافه الكابتن مباشرة (بدون حساب)؛ قبل تحديث قاعدة البيانات نقرأ من غيرهم
+        sb.from('players').select(PLAYER_FIELDS + ', guardian_name, guardian_phone').neq('status', 'archived').order('full_name')
+          .then(r => r.error ? sb.from('players').select(PLAYER_FIELDS).neq('status', 'archived').order('full_name') : r),
         sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status, excuse, excuse_at)').gte('date', since).order('date', { ascending: false }),
         sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
         sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
@@ -122,6 +125,8 @@
       if (uniforms.error) console.error(uniforms.error);
       for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
       const t = today();
+      // اللاعب المباشر: بيانات وليّ الأمر من سجل اللاعب نفسه، فكل الشاشات (الواتساب، البحث) تشتغل زي الباقي
+      for (const p of players.data) if (!p.parent && p.guardian_phone) p.parent = { full_name: p.guardian_name || '', phone: p.guardian_phone, status: 'direct' };
       const mine = groups.data.filter(g => isSupport || g.coach_id === profile.id);
       const playerMap = new Map(players.data.map(p => [p.id, p]));
       // أسماء أبناء الطلبات اللي سجّلتها، حتى لو راحوا مجموعة مدرب تاني
@@ -307,7 +312,7 @@
     }
     function viewNew(d) {
       const filters = [['all', 'الكل'], ['available', 'بانتظار التسجيل'], ['pending', 'بانتظار التفعيل'], ['group', 'ناقص المجموعة'], ['live', 'ساري']];
-      const list = d.orders.filter(o => o.kind !== 'renewal').filter(o => {
+      const list = d.orders.filter(o => o.kind !== 'renewal' && o.kind !== 'direct').filter(o => {
         if (st.filter === 'all') return true;
         const s = orderState(o)[0];
         return (st.filter === 'available' && o.status === 'available') || (st.filter === 'pending' && s.startsWith('سجّل')) ||
@@ -1030,6 +1035,16 @@
       expired: ['منتهي', 'bad'], none: ['بدون اشتراك', 'off'], waiting: ['بانتظار المجموعة', 'warn'], archived: ['مؤرشف', 'off'] };
     const ARCHIVE_REASONS = ['انقطع عن التدريب', 'سافر', 'إصابة طويلة', 'طلب ولي الأمر'];
     const MANAGE_ERRORS = [
+      [/duplicate player/, 'هذا اللاعب مسجّل بالفعل بنفس الاسم والجوال.'],
+      [/invalid name/, 'اكتب اسم اللاعب (3 أحرف على الأقل).'],
+      [/invalid birth/, 'تاريخ الميلاد غير صحيح.'],
+      [/invalid phone/, 'جوال وليّ الأمر يبدأ بـ 05 ويتكون من 10 أرقام.'],
+      [/invalid amount/, 'قيمة الاشتراك غير صحيحة.'],
+      [/invalid item/, 'راجع المدة والمبلغ وتاريخ البداية.'],
+      [/has freeze/, 'على الاشتراك تجميد، فكّه أولًا لتعديل التواريخ.'],
+      [/subscription overlap/, 'التواريخ متداخلة مع اشتراك آخر للاعب نفسه.'],
+      [/مُقفل/, 'هذا الشهر مُقفل ماليًا عند الإدارة، فلا يمكن تعديل مبلغه.'],
+      [/Could not find the function|does not exist/, 'هذه الخاصية لم تُفعَّل على قاعدة البيانات بعد.'],
       [/later subscription/, 'يوجد تجديد مسجّل بعد هذا الاشتراك، فلا يمكن تجميده.'],
       [/freeze limit/, 'الحد الأقصى للتجميد 30 يومًا في الاشتراك الواحد.'],
       [/overlap/, 'فيه تجميد متسجّل في نفس الفترة أو بعدها.'],
@@ -1081,10 +1096,13 @@
       const live = rows.filter(p => p.status === 'active');
       const groups = d.allGroups.slice().sort((a, b) => (parseInt(a.name.match(/\d+/)) || 0) - (parseInt(b.name.match(/\d+/)) || 0));
       const kpis = d.coaches.map(c => '<div class="kpi" style="--c:var(--blue)"><b>' + live.filter(p => p.coach_id === c.id).length + '</b><span>مع ' + esc(captain(c.full_name)) + '</span></div>').join('');
-      return '<h2 class="page-title">إدارة اللاعبين <span class="muted">(' + list.length + ')</span></h2>' +
-        '<p class="muted" style="margin-bottom:12px">جميع لاعبي الأكاديمية. انقل اللاعب إلى مجموعة أخرى (ويتغيّر المدرب معها)، أو جمّد اشتراكه، أو أرشفه. كل عملية تُسجَّل باسمك.</p>' +
+      const freeNow = live.filter(p => p.current && p.current.is_free).length;
+      return '<div class="c-title-row"><h2 class="page-title">إدارة اللاعبين <span class="muted">(' + list.length + ')</span></h2>' +
+        (preview ? '' : '<button type="button" class="btn btn-gold" data-manage="add:">＋ إضافة لاعب مباشر</button>') + '</div>' +
+        '<p class="muted" style="margin-bottom:12px">جميع لاعبي الأكاديمية. أضف لاعبًا مباشرة بدون حساب، وعدّل بياناته واشتراكه ومبلغه (أو اجعله مجانيًا)، وانقله أو جمّده أو أرشفه. كل عملية تُسجَّل باسمك، والمبالغ تظهر في المالية فورًا.</p>' +
         '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--green)"><b>' + live.length + '</b><span>لاعب نشط</span></div>' + kpis +
         '<div class="kpi" style="--c:var(--gold)"><b>' + rows.filter(p => p.state === 'frozen').length + '</b><span>مجمَّد</span></div>' +
+        (freeNow ? '<div class="kpi" style="--c:var(--gold)"><b>' + freeNow + '</b><span>مجاني</span></div>' : '') +
         '<div class="kpi" style="--c:var(--text-soft)"><b>' + rows.filter(p => p.state === 'archived').length + '</b><span>مؤرشف</span></div></div>' +
         '<form class="c-filters" data-coach-manage-filter><input type="search" name="q" placeholder="اسم اللاعب أو رقم العضوية أو ولي الأمر أو الجوال" value="' + esc(m.q) + '">' +
         '<select name="coach" aria-label="المدرب"><option value="">كل المدربين</option>' + d.coaches.map(c => '<option value="' + c.id + '"' + (m.coach === c.id ? ' selected' : '') + '>' + esc(captain(c.full_name)) + '</option>').join('') + '</select>' +
@@ -1097,27 +1115,31 @@
     function manageCard(p) {
       const [l, k] = MANAGE_STATES[p.state] || ['—', 'off'];
       const s = p.last, t = today();
-      const subLine = s ? 'الاشتراك ' + U.fmt(s.start_date) + ' ← ' + U.fmt(s.end_date) + (p.left != null && p.left >= 0 ? ' · باقي ' + p.left + ' يوم' : '') : 'لا يوجد اشتراك';
+      const subLine = s ? 'الاشتراك ' + U.fmt(s.start_date) + ' ← ' + U.fmt(s.end_date) + (p.left != null && p.left >= 0 ? ' · باقي ' + p.left + ' يوم' : '') +
+        (s.is_free ? ' · مجاني' : s.amount != null ? ' · ' + money(s.amount) : '') : 'لا يوجد اشتراك';
       const fz = p.nextFreeze;
       const fzLine = fz ? (fz.start_date <= t ? 'مجمَّد حتى ' : 'تجميد من ' + U.fmt(fz.start_date) + ' حتى ') + U.fmt(fz.end_date) + ' (' + sessionsLabel(fz.sessions) + ') · ' + fz.reason : '';
       const a = [];
-      if (p.status === 'active') a.push('<button type="button" class="btn btn-gold btn-sm" data-manage="move:' + p.id + '">نقل</button>');
+      if (p.status !== 'archived') a.push('<button type="button" class="btn btn-gold btn-sm" data-manage="edit:' + p.id + '">تعديل</button>');
+      if (p.status === 'active' && p.group_id) a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="renew:' + p.id + '">تجديد</button>');
+      if (p.status === 'active') a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="move:' + p.id + '">نقل</button>');
       if (p.status === 'active' && fz) a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="unfreeze:' + p.id + '">' + (fz.start_date <= t ? 'فك التجميد' : 'إلغاء التجميد') + '</button>');
       else if (p.status === 'active' && s && s.end_date >= t) a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="freeze:' + p.id + '">تجميد الاشتراك</button>');
       if (p.status === 'archived') a.push('<button type="button" class="btn btn-gold btn-sm" data-manage="restore:' + p.id + '">استرجاع</button>');
       else a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="archive:' + p.id + '">أرشفة</button>');
       if (isSupport && !p.has_history) a.push('<button type="button" class="btn btn-danger btn-sm" data-manage="delete:' + p.id + '">حذف نهائي</button>');
       return '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) +
-        (p.member_no ? ' <span class="muted num">#' + p.member_no + '</span>' : '') + '</h3><p class="muted">' + esc([ageText(p.birth_date), p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة'].filter(Boolean).join(' · ')) + '</p></div>' + badge(l, k) + '</div>' +
+        (p.member_no ? ' <span class="muted num">#' + p.member_no + '</span>' : '') + (p.direct ? ' <span class="st st-info">أضافه الكابتن</span>' : '') + (s && s.is_free ? ' <span class="st st-warn">مجاني</span>' : '') + '</h3><p class="muted">' + esc([ageText(p.birth_date), p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة'].filter(Boolean).join(' · ')) + '</p></div>' + badge(l, k) + '</div>' +
         '<p class="muted">' + esc(subLine) + ' · ولي الأمر ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(p.parent?.phone || '') + '</span></p>' +
         (fzLine ? '<p class="muted">❄ ' + esc(fzLine) + '</p>' : '') +
         (p.status === 'archived' ? '<p class="muted">أُرشف ' + (p.archived_at ? U.fmt(p.archived_at.slice(0, 10)) : '') + (p.archived_reason ? ' · ' + esc(p.archived_reason) : '') + '</p>' : '') +
         '<div class="prow-actions">' + a.join('') + '</div></article>';
     }
     function manageAction(kind, id) {
+      if (kind === 'add') { directModal(); return; }
       const p = manageRows(st.data).find(x => x.id === id);
       if (!p) return;
-      ({ move: moveModal, freeze: freezeModal, unfreeze: unfreezeModal, archive: archiveModal, restore: restoreModal, delete: deleteModal })[kind]?.(p);
+      ({ edit: editModal, renew: manageRenewModal, move: moveModal, freeze: freezeModal, unfreeze: unfreezeModal, archive: archiveModal, restore: restoreModal, delete: deleteModal })[kind]?.(p);
     }
     async function manageRun(btn, err, call, done) {
       U.busy(btn, true, 'جاري الحفظ…');
@@ -1214,6 +1236,174 @@
         const err = m.querySelector('.form-error');
         if (m.querySelector('#dl-name').value.trim() !== p.full_name.trim()) { err.textContent = 'الاسم غير مطابق.'; return; }
         manageRun(this, err, () => sb.rpc('manage_delete_player', { p_player: p.id }), 'حُذف اللاعب');
+      });
+    }
+
+    /* ---------- إضافة لاعب مباشر وتعديل كامل (مدير اللاعبين) ---------- */
+    // الإضافة بتمر بنفس مسار الطلبات، فالمبلغ بيدخل المالية وعدد المشتركين فورًا. «مجاني» = اشتراك كامل بمبلغ صفر
+    const PAY_CHIPS = [['cash', 'نقدًا'], ['card', 'تحويل / بطاقة'], ['free', 'مجاني']];
+    function sortedGroups() { return st.data.allGroups.slice().sort((a, b) => (parseInt(a.name.match(/\d+/)) || 0) - (parseInt(b.name.match(/\d+/)) || 0)); }
+    function groupOptions(selected) { return sortedGroups().map(g => '<option value="' + g.id + '"' + (g.id === selected ? ' selected' : '') + '>' + esc(groupLabel(g.id, true)) + '</option>').join(''); }
+    function chips(list, on) { return '<div class="c-methods' + (list.length === 4 ? ' four' : '') + '" role="radiogroup">' + list.map(([k, l]) => '<button type="button" data-pay="' + k + '"' + (k === on ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>'; }
+    function wireChips(m, onPick) {
+      m.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => {
+        m.querySelectorAll('[data-pay]').forEach(x => x.classList.toggle('on', x === b)); onPick(b.dataset.pay);
+      }));
+    }
+    // «مجاني» يخفي خانة المبلغ ويخليها صفر
+    function freeAmount(box, free) {
+      const f = box.querySelector('[name=amount]').closest('.field');
+      f.hidden = free;
+      let note = box.querySelector('[data-free-note]');
+      if (free && !note) { f.insertAdjacentHTML('afterend', '<p class="c-free-note" data-free-note>🎁 اشتراك مجاني: حصص وحضور كاملين، والمبلغ صفر في المالية.</p>'); }
+      else if (!free && note) note.remove();
+    }
+
+    function directModal() {
+      let pay = 'cash', touched = false;
+      const m = U.modal('<h3>إضافة لاعب مباشر</h3><p class="muted">يدخل اللاعب مجموعته عند مدربها فورًا، ويُضاف مبلغه للمالية وعدد المشتركين. لا يحتاج وليّ الأمر لإنشاء حساب.</p>' +
+        '<p class="form-section">بيانات اللاعب</p><div class="form-grid two">' +
+        '<div class="field"><label for="dp-name">اسم اللاعب الثلاثي</label><input id="dp-name" autocomplete="off" maxlength="80"></div>' +
+        '<div class="field"><label for="dp-birth">تاريخ الميلاد</label><input id="dp-birth" type="date"></div>' +
+        '<div class="field"><label for="dp-guardian">اسم وليّ الأمر</label><input id="dp-guardian" autocomplete="off" maxlength="80"></div>' +
+        '<div class="field"><label for="dp-phone">جوال وليّ الأمر</label><input id="dp-phone" type="tel" dir="ltr" placeholder="05XXXXXXXX"></div></div>' +
+        '<p class="form-section">الاشتراك</p>' + chips(PAY_CHIPS, pay) +
+        itemFields('renew', 0, { months: 1, amount: null }) +
+        '<p class="form-error" role="alert"></p>' +
+        '<div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>إضافة اللاعب</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      m.querySelector('.modal-box').classList.add('c-wide');
+      m.querySelector('.c-item-head').remove();
+      const box = m.querySelector('.c-item');
+      box.insertAdjacentHTML('afterbegin', '<div class="field"><label>المجموعة والمدرب</label><select name="group">' + groupOptions(sortedGroups()[0]?.id) + '</select><span class="auto" data-group-hint></span></div>');
+      wireItem(box);
+      const gsel = box.querySelector('[name=group]'), birth = m.querySelector('#dp-birth');
+      gsel.addEventListener('change', () => { touched = true; });
+      birth.addEventListener('change', () => {
+        const hint = box.querySelector('[data-group-hint]');
+        if (!birth.value) { hint.textContent = ''; return; }
+        const g = suggestGroup(birth.value, sortedGroups());
+        hint.textContent = ageText(birth.value) + (g ? ' · المقترحة: ' + groupLabel(g, true) : '');
+        if (g && !touched) { gsel.value = g; gsel.dispatchEvent(new Event('change')); touched = false; }
+      });
+      wireChips(m, k => { pay = k; freeAmount(box, k === 'free'); });
+      m.querySelector('[data-ok]').addEventListener('click', async function () {
+        const err = m.querySelector('.form-error'); err.textContent = '';
+        const name = m.querySelector('#dp-name').value.trim().replace(/\s+/g, ' '), phone = U.normPhone(m.querySelector('#dp-phone').value);
+        const v = readItem(box), free = pay === 'free';
+        if (name.length < 3) { m.querySelector('#dp-name').focus(); err.textContent = 'اكتب اسم اللاعب.'; return; }
+        if (!U.validPhone(phone)) { m.querySelector('#dp-phone').focus(); err.textContent = 'جوال وليّ الأمر يبدأ بـ 05 ويتكون من 10 أرقام.'; return; }
+        if (!v.start) { err.textContent = 'اختر تاريخ البداية.'; return; }
+        if (!free && (!Number.isFinite(v.amount) || v.amount < 0)) { box.querySelector('[name=amount]').focus(); err.textContent = 'اكتب قيمة الاشتراك، أو اختر «مجاني».'; return; }
+        U.busy(this, true, 'جاري الإضافة…');
+        const res = await sb.rpc('manage_add_player', { p_name: name, p_birth: birth.value || null, p_guardian: m.querySelector('#dp-guardian').value.trim(), p_phone: phone,
+          p_group: v.group, p_months: v.months, p_start: v.start, p_amount: free ? 0 : v.amount, p_free: free, p_method: free ? 'cash' : pay, p_offer: v.offer });
+        U.busy(this, false);
+        if (res.error) { console.error(res.error); err.textContent = manageError(res.error); return; }
+        U.closeModal(); await reload(true);
+        const r = res.data || {};
+        const done = U.modal('<h3>أُضيف ' + esc(name.split(' ')[0]) + ' ✓</h3><div class="c-number"><span>رقم العملية</span><b class="num">' + esc(r.order_no || '') + '</b></div>' +
+          '<p class="muted">' + esc(groupLabel(v.group)) + ' · ' + MONTHS_LABEL[v.months] + ' من ' + U.fmt(r.start_date || v.start) + ' إلى ' + U.fmt(r.end_date || v.start) + ' · ' +
+          (free ? 'مجاني' : money(v.amount) + ' دخلت المالية') + '.</p>' +
+          '<div class="actions"><button class="btn btn-gold btn-block" type="button" data-again>إضافة لاعب آخر</button><button class="btn btn-ghost btn-block" type="button" data-close>تم</button></div>');
+        done.querySelector('[data-again]').addEventListener('click', () => { U.closeModal(); directModal(); });
+      });
+    }
+
+    function editModal(p) {
+      const subs = p.subs || [];
+      let sub = p.last, free = !!(sub && sub.is_free);
+      const subLabel = s => U.fmt(s.start_date) + ' ← ' + U.fmt(s.end_date) + (s.is_free ? ' · مجاني' : s.amount != null ? ' · ' + money(s.amount) : '');
+      const m = U.modal('<h3>تعديل ' + esc(p.full_name) + '</h3>' +
+        '<p class="form-section">بيانات اللاعب</p><div class="form-grid two">' +
+        '<div class="field"><label for="ed-name">اسم اللاعب</label><input id="ed-name" maxlength="80" value="' + esc(p.full_name) + '"></div>' +
+        '<div class="field"><label for="ed-birth">تاريخ الميلاد</label><input id="ed-birth" type="date" value="' + esc(p.birth_date || '') + '"></div>' +
+        (p.direct ? '<div class="field"><label for="ed-guardian">اسم وليّ الأمر</label><input id="ed-guardian" maxlength="80" value="' + esc(p.guardian_name || '') + '"></div>' +
+          '<div class="field"><label for="ed-phone">جوال وليّ الأمر</label><input id="ed-phone" type="tel" dir="ltr" value="' + esc(p.guardian_phone || '') + '"></div>'
+          : '<p class="muted" style="grid-column:1/-1">وليّ الأمر له حساب في المنصة: ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(p.parent?.phone || '') + '</span></p>') + '</div>' +
+        (sub ? '<p class="form-section">الاشتراك</p>' +
+          (subs.length > 1 ? '<div class="field"><label>أي اشتراك؟</label><select id="ed-sub">' + subs.map(s => '<option value="' + s.id + '"' + (s.id === sub.id ? ' selected' : '') + '>' + esc(subLabel(s)) + '</option>').join('') + '</select></div>' : '') +
+          '<div id="ed-sub-box"></div>' : '<p class="muted">لا يوجد اشتراك. سجّل له تجديدًا من زر «تجديد».</p>') +
+        '<p class="form-error" role="alert"></p>' +
+        '<div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>حفظ التعديلات</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      m.querySelector('.modal-box').classList.add('c-wide');
+      const holder = m.querySelector('#ed-sub-box');
+      function drawSub() {
+        if (!holder) return;
+        free = !!sub.is_free;
+        const locked = (sub.freezes || []).length > 0, noAmount = !sub.item_id;
+        holder.innerHTML = chips([['paid', 'مدفوع'], ['free', 'مجاني']], free ? 'free' : 'paid') +
+          '<div class="c-item"><div class="form-grid two">' +
+          '<div class="field"><label>المدة</label><select name="months">' + [1, 2, 6, 12].map(n => '<option value="' + n + '"' + (n === (sub.months || 1) ? ' selected' : '') + '>' + MONTHS_LABEL[n] + '</option>').join('') + '</select></div>' +
+          '<div class="field"' + (noAmount ? ' hidden' : '') + '><label>قيمة الاشتراك (ريال)</label><input name="amount" type="number" min="0" max="100000" step="1" inputmode="numeric" value="' + (sub.amount != null ? Number(sub.amount) : '') + '"></div>' +
+          '<div class="field"><label>البداية</label><input name="start" type="date" value="' + sub.start_date + '"' + (locked ? ' disabled' : '') + '></div>' +
+          '<div class="field"><label>النهاية</label><input name="end" type="date" value="' + sub.end_date + '"' + (locked ? ' disabled' : '') + '><span class="auto">تتحسب من البداية والمدة، ويمكنك تعديلها بيدك.</span></div></div>' +
+          '<label class="c-check"><input type="checkbox" name="offer"' + (sub.plan === 'offer' ? ' checked' : '') + '> عرض التأسيس</label>' +
+          (locked ? '<p class="muted">❄ على هذا الاشتراك تجميد، فالتواريخ مقفولة. فكّ التجميد أولًا لتعديلها.</p>' : '') +
+          (noAmount ? '<p class="muted">هذا الاشتراك سُجّل قبل المنصة، ومبلغه في سجل المالية القديم.</p>' : '') + '</div>';
+        const box = holder.querySelector('.c-item');
+        if (!noAmount) freeAmount(box, free);
+        const recalc = () => { const st0 = box.querySelector('[name=start]').value; if (st0 && !locked) box.querySelector('[name=end]').value = subEnd(st0, Number(box.querySelector('[name=months]').value), trainDays(p.group_id)); };
+        box.querySelector('[name=months]').addEventListener('change', recalc);
+        box.querySelector('[name=start]').addEventListener('change', recalc);
+        wireChips(holder, k => { free = k === 'free'; if (!noAmount) freeAmount(box, free); });
+      }
+      if (sub) drawSub();
+      const pick = m.querySelector('#ed-sub');
+      if (pick) pick.addEventListener('change', () => { sub = subs.find(s => s.id === pick.value); drawSub(); });
+      m.querySelector('[data-ok]').addEventListener('click', async function () {
+        const err = m.querySelector('.form-error'); err.textContent = '';
+        const name = m.querySelector('#ed-name').value.trim().replace(/\s+/g, ' '), birth = m.querySelector('#ed-birth').value || null;
+        const gName = p.direct ? m.querySelector('#ed-guardian').value.trim() : (p.guardian_name || ''), phone = p.direct ? U.normPhone(m.querySelector('#ed-phone').value) : (p.guardian_phone || '');
+        if (name.length < 3) { err.textContent = 'اكتب اسم اللاعب.'; return; }
+        if (p.direct && !U.validPhone(phone)) { err.textContent = 'جوال وليّ الأمر يبدأ بـ 05 ويتكون من 10 أرقام.'; return; }
+        const playerChanged = name !== p.full_name || birth !== (p.birth_date || null) || (p.direct && (gName !== (p.guardian_name || '') || phone !== (p.guardian_phone || '')));
+        let subCall = null;
+        if (sub) {
+          const box = holder.querySelector('.c-item');
+          const months = Number(box.querySelector('[name=months]').value), start = box.querySelector('[name=start]').value, end = box.querySelector('[name=end]').value;
+          const raw = box.querySelector('[name=amount]').value.trim(), amount = free ? 0 : raw === '' ? null : Number(U.toDigits(raw));
+          const offer = box.querySelector('[name=offer]').checked;
+          if (!start || !end || end < start) { err.textContent = 'راجع التواريخ: النهاية بعد البداية.'; return; }
+          if (sub.item_id && !free && (!Number.isFinite(amount) || amount < 0)) { err.textContent = 'اكتب قيمة الاشتراك، أو اختر «مجاني».'; return; }
+          const changed = start !== sub.start_date || end !== sub.end_date || offer !== (sub.plan === 'offer') ||
+            (sub.item_id && (months !== (sub.months || months) || free !== !!sub.is_free || (!free && Number(amount) !== Number(sub.amount))));
+          if (changed) subCall = { p_sub: sub.id, p_months: months, p_start: start, p_end: end, p_amount: sub.item_id ? amount : null, p_free: free, p_offer: offer };
+        }
+        if (!playerChanged && !subCall) { U.closeModal(); U.toast('لا توجد تعديلات'); return; }
+        U.busy(this, true, 'جاري الحفظ…');
+        let res = playerChanged ? await sb.rpc('manage_update_player', { p_player: p.id, p_name: name, p_birth: birth, p_guardian: gName, p_phone: phone }) : { error: null };
+        if (!res.error && subCall) res = await sb.rpc('manage_update_subscription', subCall);
+        U.busy(this, false);
+        if (res.error) { console.error(res.error); err.textContent = manageError(res.error); return; }
+        U.closeModal(); U.toast('حُفظت التعديلات ✓' + (subCall ? ' والمالية اتحدّثت' : '')); reload(true);
+      });
+    }
+
+    function manageRenewModal(p) {
+      let pay = 'cash';
+      const start = p.last && p.last.end_date >= today() ? dayAfter(p.last.end_date) : today();
+      const m = U.modal('<h3>تجديد اشتراك ' + esc(p.full_name) + '</h3><p class="muted">' + (p.last ? 'آخر اشتراك ينتهي ' + U.fmt(p.last.end_date) + '. ' : '') + 'يدخل المبلغ المالية فورًا.</p>' +
+        chips([['salla', 'سرج (سلة)'], ...PAY_CHIPS], pay) +
+        '<div class="field" id="rn-order-field" hidden style="margin-top:12px"><label for="rn-order">رقم طلب سلة</label><input id="rn-order" type="text" dir="ltr" autocomplete="off"></div>' +
+        itemFields('renew', 0, { start_date: start, months: (p.last && p.last.months) || 1, amount: p.last && !p.last.is_free ? p.last.amount : null }) +
+        '<p class="form-error" role="alert"></p>' +
+        '<div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>تسجيل التجديد</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
+      m.querySelector('.modal-box').classList.add('c-wide');
+      m.querySelector('.c-item-head').remove();
+      const box = m.querySelector('.c-item'); wireItem(box, p.group_id);
+      wireChips(m, k => { pay = k; m.querySelector('#rn-order-field').hidden = k !== 'salla'; freeAmount(box, k === 'free'); });
+      m.querySelector('[data-ok]').addEventListener('click', async function () {
+        const err = m.querySelector('.form-error'); err.textContent = '';
+        const v = readItem(box), free = pay === 'free', order = U.toDigits(m.querySelector('#rn-order').value).replace(/\D/g, '');
+        if (pay === 'salla' && !/^\d{3,20}$/.test(order)) { err.textContent = 'اكتب رقم طلب سلة.'; return; }
+        if (!v.start) { err.textContent = 'اختر تاريخ البداية.'; return; }
+        if (!free && (!Number.isFinite(v.amount) || v.amount < 0)) { err.textContent = 'اكتب قيمة الاشتراك، أو اختر «مجاني».'; return; }
+        U.busy(this, true, 'جاري الحفظ…');
+        const res = await sb.rpc('manage_renew', { p_player: p.id, p_method: free ? 'cash' : pay, p_order_no: pay === 'salla' ? order : null, p_months: v.months, p_start: v.start,
+          p_amount: free ? 0 : v.amount, p_free: free, p_offer: v.offer });
+        U.busy(this, false);
+        if (res.error) { console.error(res.error); err.textContent = /exists|duplicate/.test(res.error.message) ? 'رقم الطلب هذا مسجّل من قبل.' : manageError(res.error); return; }
+        U.closeModal(); U.toast('سُجّل التجديد ✓ ' + (free ? 'مجاني' : money(v.amount) + ' في المالية')); reload(true);
       });
     }
 

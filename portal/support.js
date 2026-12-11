@@ -276,7 +276,7 @@
       await loadMeta(sb);
       const res = await sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, request_id, order_items(id, player_id, amount, position, months, group_id), ' +
         'request:registration_requests(id, status, reject_reason, parent_id, created_at, parent:profiles!registration_requests_parent_id_fkey(id, full_name, username, phone))')
-        .neq('kind', 'renewal').order('created_at', { ascending: false });
+        .eq('kind', 'new').order('created_at', { ascending: false });
       if (res.error) throw res.error;
       const ids = [...new Set(res.data.flatMap(o => (o.order_items || []).map(i => i.player_id)).filter(Boolean))];
       const kids = ids.length ? await sb.from('players').select('id, full_name').in('id', ids) : { data: [] };
@@ -513,6 +513,7 @@
       }
       if (current.area === 'salla_orders' && key === 'status') {
         if (row.kind === 'renewal') return '<span class="st st-ok">تجديد</span>';
+        if (row.kind === 'direct') return '<span class="st st-ok">أضافه الكابتن مباشرة</span>';
         return row.status === 'available' ? '<span class="st st-warn">بانتظار تسجيل ولي الأمر</span>' : '<span class="st st-ok">سجّل</span>';
       }
       const value = current.names[row[key]] || row[key];

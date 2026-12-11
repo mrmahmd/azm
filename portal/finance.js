@@ -26,6 +26,9 @@
     return list;
   }
 
+  const ITEM_FIELDS = 'id,position,months,start_date,end_date,amount,is_offer,player_id,subscription_id';
+  const ITEM_JOIN = ',payment:payments(id,amount,paid_at,recorded_by,payment_method),order:salla_orders(order_no,method,kind,status,phone,created_by)';
+
   async function all(sb, table, fields, filter) {
     const rows = [];
     for (let offset = 0; ; offset += 500) {
@@ -57,8 +60,8 @@
       return { items: [], income: { rows: [], ok: true }, expenses, uniforms: { rows: [], ok: true }, custody, closures, players: [], recurring: { rows: [], ok: false } };
     }
     const [items, income, expenses, uniforms, custody, closures, players, recurring] = await Promise.all([
-      all(sb, 'order_items', 'id,position,months,start_date,end_date,amount,is_offer,player_id,subscription_id,' +
-        'payment:payments(id,amount,paid_at,recorded_by,payment_method),order:salla_orders(order_no,method,kind,status,phone,created_by)'),
+      // is_free (اشتراك مجاني) جديد؛ لو قاعدة البيانات لسه ما اتحدّثتش نقرأ من غيره
+      all(sb, 'order_items', ITEM_FIELDS + ',is_free' + ITEM_JOIN).catch(() => all(sb, 'order_items', ITEM_FIELDS + ITEM_JOIN)),
       optional(all(sb, 'academy_income', 'id,received_on,kind,description,payer_name,player_id,amount,method,note,source_ref,created_at')),
       expensesJob,
       optional(all(sb, 'uniform_orders', 'id,player_id,order_no,size,status,amount,confirmed_at,source,pay_method', q => q.in('status', ['confirmed', 'delivered']))),
@@ -81,7 +84,8 @@
       entries.push({
         type: 'subscription', source: 'platform', id: item.id, day, month: monthOf(day), amount: cents(item.amount ?? item.payment.amount),
         who: registered || 'الابن ' + item.position + ' (لم يُسجَّل بعد)', player_id: item.player_id, ref: item.order?.order_no || '',
-        method: item.order?.method || item.payment.payment_method || '', kind: item.order?.kind === 'renewal' ? 'renewal' : 'new',
+        method: item.order?.method || item.payment.payment_method || '', kind: item.order?.kind === 'renewal' ? 'renewal' : item.order?.kind === 'direct' ? 'direct' : 'new',
+        free: !!item.is_free,
         review: item.order?.status === 'available' ? 'مدفوع ولم يسجّل وليّ الأمر بعد' : '', item
       });
     }
@@ -132,7 +136,8 @@
       const cashOut = entries.filter(entry => entry.type === 'expense' && entry.cashMonth === month).reduce((total, entry) => total + entry.amount, 0);
       const stat = {
         month, label: monthName(month), opening: balance,
-        subscriptions: sum('subscription'), subscriptionCount: list.filter(e => e.type === 'subscription').length,
+        subscriptions: sum('subscription'), subscriptionCount: list.filter(e => e.type === 'subscription' && !e.free).length,
+        freeCount: list.filter(e => e.type === 'subscription' && e.free).length,
         uniforms: sum('uniform'), uniformCount: list.filter(e => e.type === 'uniform').length, other: sum('other'),
         expenses: sum('expense'), expenseCount: paidExp.length, expenseByCategory,
         fixedExpenses: paidExp.filter(e => e.fixed).reduce((t, e) => t + e.amount, 0),
@@ -195,7 +200,7 @@
     const last = stats[stats.length - 1];
     return {
       months: stats.map(stat => stat.month), opening: stats[0].opening, closing: last.closing, outstanding: last.outstanding,
-      subscriptions: total('subscriptions'), subscriptionCount: total('subscriptionCount'), uniforms: total('uniforms'), uniformCount: total('uniformCount'),
+      subscriptions: total('subscriptions'), subscriptionCount: total('subscriptionCount'), freeCount: total('freeCount'), uniforms: total('uniforms'), uniformCount: total('uniformCount'),
       other: total('other'), revenue: total('revenue'), expenses: total('expenses'), expenseCount: total('expenseCount'), fixedExpenses: total('fixedExpenses'),
       due: total('due'), dueCount: total('dueCount'), cashOut: total('cashOut'), expected: total('expected'),
       funding: total('funding'), net: total('net'), expenseByCategory, partial: last.partial
