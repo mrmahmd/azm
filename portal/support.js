@@ -197,7 +197,7 @@
     function waLinkBtn(mobile, text, label) { return mobile ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(wa(mobile, text)) + '">' + escapeHtml(label || 'واتساب') + '</a>' : ''; }
     function dayOf(ts) { return ts ? format(ts) : '—'; }
     function isLocked(p) { return (p.locked_until && new Date(p.locked_until) > new Date()) || (p.failed_logins || 0) >= 3; }
-    const accountState = { active: ['نشط', 'st-ok'], pending: ['قيد المراجعة', 'st-warn'], rejected: ['مرفوض', 'st-bad'], disabled: ['موقوف', 'st-off'] };
+    const accountState = { active: ['نشط', 'st-ok'], pending: ['قيد المراجعة', 'st-warn'], rejected: ['مرفوض', 'st-bad'], disabled: ['موقوف', 'st-off'], direct: ['بدون حساب', 'st-info'] };
     function issuesHtml(list, limit) {
       const levelName = { high: ['عاجل', 'st-bad'], mid: ['مهم', 'st-warn'], low: ['متابعة', 'st-info'] };
       const shown = limit ? list.slice(0, limit) : list;
@@ -405,18 +405,27 @@
     }
     async function parents(body) {
       body.textContent = 'جاري التحميل…';
-      const [res, groups] = await Promise.all([
+      const [res, groups, direct] = await Promise.all([
         sb.from('profiles').select('id, full_name, username, phone, role, status, locked_until, failed_logins, last_login_at, created_at, must_complete_profile, ' +
           'players!players_parent_id_fkey(id, full_name, status, group_id, subscriptions(start_date, end_date))').eq('role', 'parent').order('created_at', { ascending: false }).limit(2000),
-        sb.from('groups').select('id, name')
+        sb.from('groups').select('id, name'),
+        // اللاعبون اللي أضافهم الكابتن مباشرة (بدون حساب ولي أمر): نجمعهم حسب جوال ولي الأمر في كارت واحد
+        sb.from('players').select('id, full_name, status, group_id, guardian_name, guardian_phone, created_at, subscriptions(start_date, end_date)').is('parent_id', null).order('created_at', { ascending: false })
       ]);
       if (res.error) throw res.error;
       const groupName = new Map((groups.data || []).map(g => [g.id, g.name]));
-      const rows = res.data;
+      const guardians = new Map();
+      for (const k of direct.data || []) {
+        const key = k.guardian_phone || k.id;
+        if (!guardians.has(key)) guardians.set(key, { id: 'direct:' + key, direct: true, full_name: k.guardian_name, username: k.guardian_phone || '', phone: k.guardian_phone,
+          status: 'direct', created_at: k.created_at, players: [] });
+        guardians.get(key).players.push(k);
+      }
+      const rows = res.data.concat([...guardians.values()]);
       current.rows = rows;
-      const test = { all: () => true, active: p => p.status === 'active', pending: p => p.status === 'pending', rejected: p => p.status === 'rejected', disabled: p => p.status === 'disabled', locked: isLocked };
+      const test = { all: () => true, active: p => p.status === 'active', direct: p => p.direct, pending: p => p.status === 'pending', rejected: p => p.status === 'rejected', disabled: p => p.status === 'disabled', locked: isLocked };
       if (!current.filter) current.filter = current.preset && test[current.preset] ? current.preset : 'all';
-      const chips = [['all', 'الكل'], ['active', 'نشط'], ['pending', 'قيد المراجعة'], ['rejected', 'مرفوض'], ['disabled', 'موقوف'], ['locked', 'مقفول']]
+      const chips = [['all', 'الكل'], ['active', 'نشط'], ['pending', 'قيد المراجعة'], ['rejected', 'مرفوض'], ['disabled', 'موقوف'], ['locked', 'مقفول'], ['direct', 'أضافهم الكابتن']]
         .map(([k, l]) => [k, l, rows.filter(test[k]).length]);
       mount(body, toolbar('اسم ولي الأمر أو الجوال أو اسم الابن', chips), () => {
         const list = rows.filter(p => test[current.filter](p) && matches(current.q, [p.full_name, p.username, p.phone, ...(p.players || []).map(k => k.full_name)]));
@@ -429,9 +438,11 @@
             (kids.length ? '<ul class="sup-kids">' + kids.map(k => { const [kl, kc] = kidState(k);
               return '<li><b>' + escapeHtml(k.full_name) + '</b><span>' + escapeHtml(groupName.get(k.group_id) || 'بدون مجموعة') + '</span>' + badge(kl, kc) + '</li>'; }).join('') + '</ul>'
               : '<p class="sup-meta">لم يُضف أبناء بعد.</p>') +
+            (p.direct ? '<p class="sup-meta">أضافه الكابتن مباشرة من «إدارة اللاعبين» بدون حساب وليّ أمر · ' + dayOf(p.created_at) + '</p>' +
+              '<div class="support-actions">' + waLinkBtn(mobile, 'أهلًا ' + (p.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم.') + '</div></article>' :
             '<p class="sup-meta">' + (p.last_login_at ? 'آخر دخول: ' + dayOf(p.last_login_at) + ' · ' : '') + 'الحساب من ' + dayOf(p.created_at) + '</p>' +
             '<div class="support-actions">' + (viewAs ? button('فتح لوحته', 'data-view-as="' + p.id + '"', 'btn-gold') : '') +
-            waLinkBtn(mobile, 'أهلًا ' + (p.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم.') + button('إجراءات الحساب', 'data-profile="' + p.id + '"') + '</div></article>';
+            waLinkBtn(mobile, 'أهلًا ' + (p.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم.') + button('إجراءات الحساب', 'data-profile="' + p.id + '"') + '</div></article>');
         }).join('') + '</div>' + more(list.length);
       });
     }

@@ -1086,6 +1086,41 @@
         return Object.assign({}, p, { subs, current, last, freeze, nextFreeze, left, state, coach_id: coachOfGroup(p.group_id) });
       });
     }
+    /* تذكير التجديد بالواتساب (لشادي): اللي اشتراكه باقي عليه 7 أيام أو أقل، أو انتهى من أسبوعين أو أقل ولم يجدد */
+    const REMIND_KEY = 'azm-renew-reminded';
+    function remindedMap() { try { return JSON.parse(localStorage.getItem(REMIND_KEY) || '{}'); } catch { return {}; } }
+    function remindKey(p) { return p.id + ':' + p.last.end_date; }
+    function renewDue(p) {
+      return p.status === 'active' && p.last && !p.last.is_free && U.validPhone(p.parent?.phone || '') &&
+        (p.state === 'soon' || (p.state === 'expired' && p.left >= -14));
+    }
+    function renewText(p) {
+      const kid = p.full_name.split(' ')[0], end = U.fmt(p.last.end_date);
+      const when = p.left > 1 ? 'ينتهي يوم ' + end + ' (باقي ' + p.left + ' أيام)' : p.left === 1 ? 'ينتهي بكرة ' + end : p.left === 0 ? 'ينتهي اليوم ' + end : 'انتهى يوم ' + end;
+      return 'السلام عليكم ' + (p.parent?.full_name || '') + '،\n' +
+        'معك ' + captain(profile.full_name) + ' من أكاديمية عزم لكرة القدم ⚽\n\n' +
+        'نحب نذكّرك إن اشتراك ' + kid + ' ' + when + '.\n' +
+        'ودّنا ' + kid + ' يكمّل معنا ويواصل تطوّره 💚\n\n' +
+        'للتجديد عبر المتجر: ' + window.AZM_CONFIG.sallaUrl + '\n' +
+        'أو رد على هذه الرسالة ونرتّب لك التجديد كاش أو بطاقة.';
+    }
+    function remindBtn(p, sent) {
+      return '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-remind="' + esc(remindKey(p)) + '" href="' + esc(U.waLink(p.parent.phone, renewText(p))) + '">' +
+        (sent ? 'أُرسل التذكير ✓ · إعادة' : 'تذكير بالتجديد') + '</a>';
+    }
+    function renewPanel(rows) {
+      const due = rows.filter(renewDue).sort((a, b) => a.left - b.left);
+      if (!due.length) return '';
+      const sent = remindedMap(), waiting = due.filter(p => !sent[remindKey(p)]).length;
+      return '<section class="c-card c-high" style="margin-bottom:14px"><h3>📲 اشتراكات تحتاج تذكير بالتجديد <span class="muted">(' + due.length + (waiting < due.length ? ' · باقي ' + waiting : '') + ')</span></h3>' +
+        '<p class="muted">اضغط «تذكير بالتجديد» يفتح واتساب برسالة جاهزة باسمك لوليّ الأمر. اللي ينتهي خلال أسبوع أو انتهى من أقل من أسبوعين ولم يجدد.</p>' +
+        due.map(p => {
+          const tag = p.left < 0 ? badge('انتهى من ' + (-p.left) + ' يوم', 'bad') : badge(p.left === 0 ? 'ينتهي اليوم' : 'باقي ' + p.left + ' يوم', 'warn');
+          return '<div class="prow" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)">' +
+            '<div><b>' + esc(p.full_name) + '</b> ' + tag + '<p class="muted">' + esc(p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة') + ' · ولي الأمر ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(p.parent.phone) + '</span></p></div>' +
+            remindBtn(p, sent[remindKey(p)]) + '</div>';
+        }).join('') + '</section>';
+    }
     function viewManage(d) {
       if (!d.manage) return '<h2 class="page-title">إدارة اللاعبين</h2><p class="empty">تعذّر تحميل قائمة اللاعبين. اضغط «تحديث».</p>';
       const m = st.m || (st.m = { q: '', coach: '', group: '', state: 'live' });
@@ -1104,6 +1139,7 @@
         '<div class="kpi" style="--c:var(--gold)"><b>' + rows.filter(p => p.state === 'frozen').length + '</b><span>مجمَّد</span></div>' +
         (freeNow ? '<div class="kpi" style="--c:var(--gold)"><b>' + freeNow + '</b><span>مجاني</span></div>' : '') +
         '<div class="kpi" style="--c:var(--text-soft)"><b>' + rows.filter(p => p.state === 'archived').length + '</b><span>مؤرشف</span></div></div>' +
+        renewPanel(rows) +
         '<form class="c-filters" data-coach-manage-filter><input type="search" name="q" placeholder="اسم اللاعب أو رقم العضوية أو ولي الأمر أو الجوال" value="' + esc(m.q) + '">' +
         '<select name="coach" aria-label="المدرب"><option value="">كل المدربين</option>' + d.coaches.map(c => '<option value="' + c.id + '"' + (m.coach === c.id ? ' selected' : '') + '>' + esc(captain(c.full_name)) + '</option>').join('') + '</select>' +
         '<select name="group" aria-label="المجموعة"><option value="">كل المجموعات</option>' + groups.map(g => '<option value="' + g.id + '"' + (m.group === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') + '<option value="none"' + (m.group === 'none' ? ' selected' : '') + '>بدون مجموعة</option></select>' +
@@ -1127,6 +1163,7 @@
       else if (p.status === 'active' && s && s.end_date >= t) a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="freeze:' + p.id + '">تجميد الاشتراك</button>');
       if (p.status === 'archived') a.push('<button type="button" class="btn btn-gold btn-sm" data-manage="restore:' + p.id + '">استرجاع</button>');
       else a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="archive:' + p.id + '">أرشفة</button>');
+      if (renewDue(p)) a.push(remindBtn(p, remindedMap()[remindKey(p)]));
       if (isSupport && !p.has_history) a.push('<button type="button" class="btn btn-danger btn-sm" data-manage="delete:' + p.id + '">حذف نهائي</button>');
       return '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) +
         (p.member_no ? ' <span class="muted num">#' + p.member_no + '</span>' : '') + (p.direct ? ' <span class="st st-info">أضافه الكابتن</span>' : '') + (s && s.is_free ? ' <span class="st st-warn">مجاني</span>' : '') + '</h3><p class="muted">' + esc([ageText(p.birth_date), p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة'].filter(Boolean).join(' · ')) + '</p></div>' + badge(l, k) + '</div>' +
@@ -1630,6 +1667,13 @@
       if (section === 'custody') loadCustody();
     }
     root.onclick = async e => {
+      const remind = e.target.closest('[data-remind]');
+      if (remind) {
+        const m = remindedMap(); m[remind.dataset.remind] = new Date().toISOString();
+        try { localStorage.setItem(REMIND_KEY, JSON.stringify(m)); } catch {}
+        setTimeout(() => { if (st.section === 'manage') render(); }, 400);
+        return;
+      }
       const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
         '[data-uni-deliver], [data-uni-filter], [data-uni-pick], [data-uni-save], [data-uni-cancel], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
         '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense], [data-coach-custody], [data-manage]');
