@@ -45,7 +45,7 @@
     if (/invalid, used or expired code/i.test(m)) return 'رمز التفعيل غير صحيح أو مستخدم أو منتهي. اطلب رمز جديد من الدعم الفني.';
     if (/rate limit|too many/i.test(m)) return 'محاولات كثيرة. انتظر شوي وحاول مرة ثانية.';
     if (/Password should be/i.test(m)) return 'كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل وفيها رقم.';
-    if (/Failed to fetch|NetworkError/i.test(m)) return 'تعذّر الاتصال. تأكد من الإنترنت وحاول مرة ثانية.';
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'تعذّر الاتصال. تأكد من الإنترنت وحاول مرة ثانية.';
     return 'صار خطأ غير متوقع. حاول مرة ثانية، ولو تكرر تواصل معنا.';
   }
 

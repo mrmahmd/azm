@@ -507,6 +507,7 @@
             '<div class="field"><label for="pp-p2">أكّد كلمة المرور</label><input id="pp-p2" type="password" autocomplete="new-password" minlength="8" required></div>' +
             '<p class="hint muted">8 أحرف على الأقل، فيها حرف ورقم.</p><p class="form-error" role="alert"></p><button class="btn btn-gold">حفظ كلمة المرور</button></form></section>') +
         '<section class="pp-account pp-acc-links"><a class="btn btn-wa btn-block" href="https://wa.me/' + esc(C.academyWhatsapp || '') + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a>' +
+        (viewing || staffKids ? '' : '<button class="btn btn-gold btn-block" type="button" data-pwa-install data-pwa-install-link>ثبّت التطبيق على جوالك</button>') +
         (viewing ? '' : '<button class="btn btn-ghost btn-block" type="button" data-logout>تسجيل الخروج</button>') + '</section>';
     }
     function bindAccount() {
