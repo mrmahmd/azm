@@ -45,6 +45,7 @@
     uniforms: ['الزي الرياضي'],
     uniform_orders: ['طلبات الزي', 'created_at', 'order_no', { order_no: 'رقم الطلب', size: 'المقاس', status: 'الحالة', amount: 'المبلغ', player_id: 'اللاعب', parent_id: 'ولي الأمر', reject_reason: 'سبب الرفض', created_at: 'تاريخ الطلب', confirmed_at: 'تاريخ التأكيد', confirmed_by: 'أكّده', notified_at: 'إرسال التأكيد', delivered_at: 'تاريخ التسليم', delivered_by: 'سلّمه' }],
     parents: ['أولياء الأمور'],
+    more: ['المزيد'],
     staff: ['الطاقم'],
     settings: ['إعدادات المنصة', 'key', 'key', { key: 'الإعداد', value: 'القيمة', updated_at: 'آخر تعديل', updated_by: 'عدّله' }]
   };
@@ -53,7 +54,27 @@
     ['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['uniforms', 'الزي'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
     ['problems', 'المشاكل'], ['pricing', 'الأكاديمية'], ['records', 'السجلات المتقدمة']
   ];
-  const views = new Set(['overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing']);
+  // شكل التطبيق على الجوال: 4 أقسام في الشريط السفلي، والباقي جوه «المزيد»
+  const svg = path => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
+  const icons = {
+    overview: svg('<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M10 20v-6h4v6"/>'),
+    registration: svg('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4"/>'),
+    parents: svg('<circle cx="9" cy="8" r="3.5"/><path d="M3 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M16 5a3.5 3.5 0 0 1 0 6.5M18 15c2 .7 3 2.5 3.3 5"/>'),
+    uniforms: svg('<path d="M8 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5-3a4 4 0 0 1-8 0z"/>'),
+    more: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+    staff: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17c.5-2 2-3 4-3s3.5 1 4 3"/>'),
+    problems: svg('<path d="M12 4L3 19h18z"/><path d="M12 10v4M12 16.5v.01"/>'),
+    pricing: svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'),
+    records: svg('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3 3 7 3s7-1.3 7-3"/>'),
+    install: svg('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
+    logout: svg('<path d="M14 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8M10 12h11M17 8l4 4-4 4"/>'),
+    chev: svg('<path d="M15 6l-6 6 6 6"/>').replace('<svg', '<svg class="chev"'),
+    back: svg('<path d="M9 5l7 7-7 7"/>'),
+    refresh: svg('<path d="M20 12a8 8 0 1 1-2.3-5.7L20 9M20 4v5h-5"/>')
+  };
+  const tabs = [['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['parents', 'أولياء الأمور'], ['uniforms', 'الزي'], ['more', 'المزيد']];
+  const moreNav = ['problems', 'staff', 'pricing', 'records'];
+  const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing']);
   const navigation = [
     ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'uniform_orders', 'profiles', 'activation_codes', 'staff_permissions']],
     ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'monthly_reports', 'announcements']],
@@ -151,13 +172,16 @@
     loadMeta(sb);
     const current = { area: 'overview', search: '', profileField: 'full_name', page: 0, version: 0, rows: [], names: {}, total: 0, pending: false,
       q: '', filter: '', preset: '', shown: 40, view: null };
-    root.innerHTML = '<div class="support-shell"><header class="support-head"><div class="support-brand">' +
+    const counts = {};
+    root.innerHTML = '<div class="support-shell"><header class="sup-appbar"><button type="button" data-area="more" data-sup-back hidden aria-label="رجوع">' + icons.back + '</button><h1></h1>' +
+      '<button type="button" data-support-refresh aria-label="تحديث">' + icons.refresh + '</button></header><header class="support-head"><div class="support-brand">' +
       '<img src="../assets/azm-logo.webp" alt=""><div><p>أكاديمية عزم</p><h1>لوحة الدعم الفني</h1></div></div>' +
       '<div class="support-identity"><span><b>' + escapeHtml(profile.full_name) + '</b><small dir="ltr">' + escapeHtml(profile.username) +
       '</small></span><button type="button" class="btn btn-ghost btn-sm" data-logout>خروج</button></div></header>' +
       '<div class="support-layout"><aside class="support-sidebar"><nav aria-label="أقسام الدعم الفني">' +
       mainNav.map(([area, label]) => '<button type="button" data-area="' + area + '" data-nav="' + area + '">' + label + '</button>').join('') +
       '</nav></aside><main class="support-main" id="support-content"></main></div>' +
+      '<nav class="sup-tabs" aria-label="التنقل">' + tabs.map(([area, label]) => '<button type="button" data-area="' + area + '" data-tab="' + area + '"><span class="ic">' + icons[area] + '<em></em></span>' + label + '</button>').join('') + '</nav>' +
       '<dialog class="support-dialog" aria-labelledby="support-dialog-title"></dialog></div>';
 
     const shell = root.querySelector('.support-shell');
@@ -165,10 +189,38 @@
     const dialog = shell.querySelector('dialog');
 
     function heading(title, actions) {
+      shell.querySelector('.sup-appbar h1').textContent = (mainNav.find(([key]) => key === current.area) || [0, title])[1];
       content.innerHTML = '<header class="support-title"><h2>' + title + '</h2><div class="support-actions">' +
         (actions || '') + '<button type="button" class="btn btn-ghost btn-sm" data-support-refresh>تحديث</button>' +
         '</div></header><div class="support-body" aria-live="polite"></div>';
       return content.querySelector('.support-body');
+    }
+
+    // على الجوال يظهر هيكل القائمة مكان البيانات، وعلى الكمبيوتر النص زي ما هو
+    function loading(body, text) { body.innerHTML = '<p class="sup-loading">' + text + '</p><div class="sup-skel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>'; }
+    function setCount(area, n) {
+      counts[area] = n;
+      for (const [key, value] of [[area, n], ['more', counts.problems]]) {
+        const em = shell.querySelector('.sup-tabs [data-tab="' + key + '"] em');
+        if (em) em.textContent = value || '';
+      }
+      const row = content.querySelector('.more-list [data-area="' + area + '"] em');
+      if (row) row.textContent = n || '';
+    }
+    // زر شفاف فوق الصف كله (للجوال بس) يفتح التفاصيل والإجراءات في لوحة سفلية
+    function openBtn(name) { return '<button type="button" class="sup-open" data-sheet aria-label="' + escapeHtml('تفاصيل ' + (name || '')) + '">' + icons.chev + '</button>'; }
+    function rowSheet(card) {
+      const copy = card.cloneNode(true);
+      copy.querySelectorAll('.sup-open, .sup-sub').forEach(n => n.remove());
+      const title = { parents: 'ولي الأمر', registration: 'طلب التسجيل', uniforms: 'طلب الزي' }[current.area] || (card.querySelector('.avatar') ? 'حساب الطاقم' : 'رمز التفعيل');
+      showDialog(title, '<div class="sup-sheet">' + copy.innerHTML + '</div>');
+    }
+    function moreView(body) {
+      const item = area => '<button type="button" data-area="' + area + '">' + icons[area] + '<span>' + mainNav.find(([key]) => key === area)[1] + '</span><em>' + (counts[area] || '') + '</em>' + icons.chev + '</button>';
+      body.innerHTML = '<div class="more-me"><span class="avatar">' + escapeHtml((profile.full_name || '؟').charAt(0)) + '</span><div><b>' + escapeHtml(profile.full_name) + '</b><span>الدعم الفني · <bdi dir="ltr">' + escapeHtml(profile.username) + '</bdi></span></div></div>' +
+        '<div class="more-list">' + moreNav.map(item).join('') + '</div>' +
+        '<div class="more-list"><button type="button" data-pwa-install data-pwa-install-link>' + icons.install + '<span>تثبيت التطبيق على الجوال</span></button>' +
+        '<button type="button" class="danger" data-logout>' + icons.logout + '<span>تسجيل الخروج</span></button></div>';
     }
 
     /* ---------- أدوات الأقسام الجديدة: بحث وفلاتر ثابتة فوق، والقائمة بتتحدّث في مكانها ---------- */
@@ -210,7 +262,7 @@
 
     /* ---------- الرئيسية: كل اللي محتاج إجراء النهارده ---------- */
     async function overview(body) {
-      body.textContent = 'نفحص المنصة…';
+      loading(body, 'نفحص المنصة…');
       const today = todayRiyadh();
       const head = (table) => sb.from(table).select('id', { count: 'exact', head: true });
       const since = new Date(Date.now() - 3 * 864e5).toISOString();
@@ -234,7 +286,7 @@
       const stat = (go, label, value, tone) => '<button class="support-stat' + (tone ? ' tone-' + tone : '') + '" type="button" data-go="' + go + '"><span>' + label + '</span><b>' + value + '</b></button>';
       const urgent = list.filter(it => it.level === 'high').length;
       body.innerHTML = (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
-        '<h3 class="sup-h">يحتاج إلى إجراء</h3><div class="support-stats">' +
+        '<h3 class="sup-h">يحتاج إلى إجراء</h3><div class="support-stats sup-todo">' +
         stat('registration:pending', 'طلبات بانتظار التفعيل', n(0), n(0) ? 'warn' : '') +
         stat('registration:waiting', 'طلبات لم يسجّل بها وليّ الأمر', n(1), n(1) ? 'info' : '') +
         stat('uniforms:pending', 'طلبات زي بانتظار التأكيد', n(4), n(4) ? 'warn' : '') +
@@ -272,7 +324,7 @@
       return s === 'pending' ? 'pending' : s === 'rejected' ? 'rejected' : 'done';
     }
     async function registration(body) {
-      body.textContent = 'جاري التحميل…';
+      loading(body, 'جاري التحميل…');
       await loadMeta(sb);
       const res = await sb.from('salla_orders').select('id, order_no, method, kind, phone, status, created_at, request_id, order_items(id, player_id, amount, position, months, group_id), ' +
         'request:registration_requests(id, status, reject_reason, parent_id, created_at, parent:profiles!registration_requests_parent_id_fkey(id, full_name, username, phone))')
@@ -286,7 +338,7 @@
       const count = key => orders.filter(o => o.stage === key).length;
       if (!current.filter) current.filter = current.preset || (count('pending') ? 'pending' : 'all');
       const chips = [['all', 'الكل', orders.length], ...Object.entries(stages).map(([k, [l]]) => [k, l, count(k)])];
-      mount(body, '<p class="support-note">يضيف المدرب الطلب بالمدة والمبلغ، ثم يسجّل به وليّ الأمر، ويفعّل الدعم الفني الحساب.</p>' +
+      mount(body, '<p class="support-note sup-intro">يضيف المدرب الطلب بالمدة والمبلغ، ثم يسجّل به وليّ الأمر، ويفعّل الدعم الفني الحساب.</p>' +
         toolbar('رقم الطلب أو الجوال أو اسم ولي الأمر أو الابن', chips), () => {
         const list = orders.filter(o => (current.filter === 'all' || o.stage === current.filter) &&
           matches(current.q, [o.order_no, o.phone, o.request?.parent?.full_name, ...o.kids]));
@@ -299,8 +351,8 @@
           if (o.stage === 'waiting') actions = (/^05\d{8}$/.test(mobile) ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + escapeHtml(welcomeLink(o.order_no, mobile, its.length ? its : 1)) + '">رسالة التسجيل</a>' : '') + button('حذف الطلب', 'data-order-delete="' + o.id + '"', 'btn-danger');
           if (o.stage === 'pending') actions = button('مراجعة وتفعيل', 'data-support-requests', 'btn-gold');
           if (par && viewAs) actions += button('فتح لوحة ولي الأمر', 'data-view-as="' + par.id + '"');
-          return '<article class="sup-card"><div class="sup-card-head"><b class="sup-order" dir="ltr">' + escapeHtml(o.order_no) + '</b>' + badge(labels[o.method] || '', 'st-off') + badge(label, cls) + '</div>' +
-            '<p class="sup-meta">' + (par ? '<b>' + escapeHtml(par.full_name || '') + '</b> · ' : '') + '<bdi dir="ltr">' + escapeHtml(o.phone || '—') + '</bdi> · ' +
+          return '<article class="sup-card"><div class="sup-card-head"><b class="sup-order" dir="ltr">' + escapeHtml(o.order_no) + '</b>' + badge(labels[o.method] || '', 'st-off') + badge(label, cls) + '</div>' + openBtn(o.order_no) +
+            '<p class="sup-meta lead">' + (par ? '<b>' + escapeHtml(par.full_name || '') + '</b> · ' : '') + '<bdi dir="ltr">' + escapeHtml(o.phone || '—') + '</bdi> · ' +
             its.length + (its.length === 1 ? ' ابن' : ' أبناء') + (total ? ' · ' + format(total, 'amount') : '') + ' · ' + dayOf(o.created_at) + '</p>' +
             (o.kids.length ? '<p class="sup-meta">الأبناء: ' + escapeHtml(o.kids.join('، ')) + '</p>' : '') +
             (o.stage === 'rejected' && o.request?.reject_reason ? '<p class="sup-meta bad">سبب الرفض: ' + escapeHtml(o.request.reject_reason) + '</p>' : '') +
@@ -331,7 +383,7 @@
         '\n\nتقدر تعدّل رقم الطلب أو المقاس من حسابك: azm.sorog.net/portal (قسم «الزي الرياضي»).';
     }
     async function uniforms(body) {
-      body.textContent = 'جاري التحميل…';
+      loading(body, 'جاري التحميل…');
       const res = await sb.from('uniform_orders').select('id, parent_id, player_id, order_no, size, status, amount, reject_reason, created_at, confirmed_at, notified_at, delivered_at, source, pay_method, note, ' +
         'player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(id, full_name, username, phone)').order('created_at', { ascending: false });
       if (res.error) throw res.error;
@@ -346,7 +398,7 @@
       const sizes = uniSizes.map(sz => [sz, sold.filter(u => u.size === sz).length]);
       const notSent = rows.filter(u => u.status === 'confirmed' && !u.notified_at).length;
       const chips = [['all', 'الكل', rows.length], ...Object.entries(uniStages).map(([k, [l]]) => [k, l, count(k)])];
-      mount(body, '<p class="support-note">يشتري وليّ الأمر الزي من سلة ويكتب رقم الطلب والمقاس من حسابه. تحقّق من الطلب في سلة، وبعد التأكيد أرسل إليه الرسالة الجاهزة. ويظهر الطلب المؤكَّد لدى المدرب ليسلّمه في الملعب.</p>' +
+      mount(body, '<p class="support-note sup-intro">يشتري وليّ الأمر الزي من سلة ويكتب رقم الطلب والمقاس من حسابه. تحقّق من الطلب في سلة، وبعد التأكيد أرسل إليه الرسالة الجاهزة. ويظهر الطلب المؤكَّد لدى المدرب ليسلّمه في الملعب.</p>' +
         '<div class="support-stats uni-stats"><div class="support-stat static"><span>قطع مؤكدة</span><b>' + sold.length + '</b></div><div class="support-stat static"><span>إيراد الزي</span><b>' + format(revenue, 'amount') + '</b></div>' +
         '<div class="support-stat static"><span>إيراد الشهر</span><b>' + format(monthRev, 'amount') + '</b></div><div class="support-stat static' + (notSent ? ' tone-warn' : '') + '"><span>تأكيد لم يُرسل</span><b>' + notSent + '</b></div></div>' +
         '<div class="uni-sizes" aria-label="المقاسات المؤكدة">' + sizes.map(([sz, n]) => '<span><b dir="ltr">' + sz + '</b><em>' + n + '</em></span>').join('') + '</div>' +
@@ -362,8 +414,8 @@
             (u.status === 'confirmed' && u.source !== 'academy' ? button('رجوع للمراجعة', 'data-uni-reopen="' + u.id + '"') : '');
           if (u.status === 'rejected') actions = (mobile ? waLinkBtn(mobile, uniRejectText(u), 'إرسال سبب الرفض') : '') + button('تأكيد', 'data-uni-confirm="' + u.id + '"', 'btn-gold');
           if (viewAs && par.id) actions += button('لوحة ولي الأمر', 'data-view-as="' + par.id + '"');
-          return '<article class="sup-card uni-card"><div class="sup-card-head"><b class="sup-order"' + (u.order_no ? ' dir="ltr"' : '') + '>' + escapeHtml(u.order_no || 'بيع مباشر') + '</b><span class="uni-size" dir="ltr">' + escapeHtml(u.size) + '</span>' + badge(label, cls) + '</div>' +
-            '<p class="sup-meta"><b>' + escapeHtml(u.player?.full_name || '—') + '</b> · ولي الأمر ' + escapeHtml(par.full_name || '—') + ' · <bdi dir="ltr">' + escapeHtml(par.phone || par.username || '—') + '</bdi></p>' +
+          return '<article class="sup-card uni-card"><div class="sup-card-head"><b class="sup-order"' + (u.order_no ? ' dir="ltr"' : '') + '>' + escapeHtml(u.order_no || 'بيع مباشر') + '</b><span class="uni-size" dir="ltr">' + escapeHtml(u.size) + '</span>' + badge(label, cls) + '</div>' + openBtn(u.player?.full_name) +
+            '<p class="sup-meta lead"><b>' + escapeHtml(u.player?.full_name || '—') + '</b> · ولي الأمر ' + escapeHtml(par.full_name || '—') + ' · <bdi dir="ltr">' + escapeHtml(par.phone || par.username || '—') + '</bdi></p>' +
             (u.source === 'academy' ? '<p class="sup-meta">سجّله الكابتن من الأكاديمية' + (u.pay_method ? ' · ' + ({ cash: 'نقدًا', card: 'شبكة', transfer: 'تحويل بنكي', salla: 'سلة' }[u.pay_method] || '') : '') + (u.note ? ' · ' + escapeHtml(u.note) : '') + '</p>' : '') +
             '<p class="sup-meta">طلب ' + dayOf(u.created_at) + ' · ' + format(u.amount, 'amount') + (u.confirmed_at ? ' · تأكّد في ' + dayOf(u.confirmed_at) : '') + (u.delivered_at ? ' · سُلِّم في ' + dayOf(u.delivered_at) : '') + '</p>' +
             (u.status === 'confirmed' || u.status === 'delivered' ? '<p class="sup-meta ' + (u.notified_at ? 'ok' : 'bad') + '">' + (u.notified_at ? '✓ أُرسلت رسالة التأكيد ' + dayOf(u.notified_at) : '✗ لم تُرسل رسالة التأكيد بعد') + '</p>' : '') +
@@ -404,7 +456,7 @@
       return last ? ['منتهي', 'st-bad'] : ['بدون اشتراك', 'st-off'];
     }
     async function parents(body) {
-      body.textContent = 'جاري التحميل…';
+      loading(body, 'جاري التحميل…');
       const [res, groups, direct] = await Promise.all([
         sb.from('profiles').select('id, full_name, username, phone, role, status, locked_until, failed_logins, last_login_at, created_at, must_complete_profile, ' +
           'players!players_parent_id_fkey(id, full_name, status, group_id, subscriptions(start_date, end_date))').eq('role', 'parent').order('created_at', { ascending: false }).limit(2000),
@@ -435,8 +487,9 @@
         return '<div class="sup-cards">' + list.slice(0, current.shown).map(p => {
           const [label, cls] = accountState[p.status] || ['—', 'st-off'], mobile = mobileOf(p), kids = p.players || [];
           return '<article class="sup-card"><div class="sup-card-head"><span class="avatar">' + escapeHtml((p.full_name || '؟').charAt(0)) + '</span>' +
-            '<div class="sup-who"><b>' + escapeHtml(p.full_name || '—') + '</b><bdi dir="ltr">' + escapeHtml(p.username) + '</bdi></div>' + badge(label, cls) +
-            (isLocked(p) ? badge('مقفول', 'st-bad') : '') + '</div>' +
+            '<div class="sup-who"><b>' + escapeHtml(p.full_name || '—') + '</b><bdi dir="ltr">' + escapeHtml(p.username) + '</bdi>' +
+            '<span class="sup-sub">' + (kids.length ? 'الأبناء: ' + escapeHtml(kids.map(k => k.full_name.split(' ')[0]).join('، ')) : 'لم يُضف أبناء بعد') + '</span></div>' + badge(label, cls) +
+            (isLocked(p) ? badge('مقفول', 'st-bad') : '') + '</div>' + openBtn(p.full_name) +
             (kids.length ? '<ul class="sup-kids">' + kids.map(k => { const [kl, kc] = kidState(k);
               return '<li><b>' + escapeHtml(k.full_name) + '</b><span>' + escapeHtml(groupName.get(k.group_id) || 'بدون مجموعة') + '</span>' + badge(kl, kc) + '</li>'; }).join('') + '</ul>'
               : '<p class="sup-meta">لم يُضف أبناء بعد.</p>') +
@@ -451,7 +504,7 @@
 
     /* ---------- الطاقم: المدربين والمشرفين والدعم، ورموز التفعيل ---------- */
     async function staffView(body) {
-      body.textContent = 'جاري التحميل…';
+      loading(body, 'جاري التحميل…');
       const [people, codes, perms, groups] = await Promise.all([
         sb.from('profiles').select('id, full_name, username, phone, role, status, locked_until, failed_logins, last_login_at, created_at').in('role', ['coach', 'super_admin', 'support']).order('full_name'),
         sb.from('activation_codes').select(selectedFields('activation_codes')).is('used_at', null).is('revoked_at', null).order('created_at', { ascending: false }),
@@ -468,7 +521,7 @@
       mount(body, toolbar('الاسم أو اسم المستخدم', chips), () => {
         const codeList = current.codes.filter(c => matches(current.q, [c.label]));
         // صفوف بعرض الصفحة: الاسم، التفاصيل، الحالة، الأزرار في سطر واحد بدل كروت متفرقة
-        const row = (who, info, tags, actions) => '<div class="sup-row">' + who + '<div class="sup-info">' + info + '</div><div class="sup-tags">' + tags + '</div><div class="support-actions">' + actions + '</div></div>';
+        const row = (who, info, tags, actions) => '<div class="sup-row">' + who + (actions ? openBtn('وإجراءات') : '') + '<div class="sup-info">' + info + '</div><div class="sup-tags">' + tags + '</div><div class="support-actions">' + actions + '</div></div>';
         const codesHtml = '<section class="sup-section"><div class="sup-section-head"><h3 class="sup-h">رموز تفعيل لم تُستخدم <span class="muted">(' + codeList.length + ')</span></h3>' + button('+ إصدار رمز تفعيل', 'data-create-invite', 'btn-gold') + '</div>' +
           (codeList.length ? '<div class="sup-rows">' + codeList.map(c => { const [l, cls] = inviteState(c);
             return row('<div class="sup-who"><b>' + escapeHtml(c.label) + '</b><span>' + escapeHtml(labels[c.role] || c.role) + '</span></div>',
@@ -493,7 +546,7 @@
         }).join('') + (current.filter === 'all' ? codesHtml : '') || '<p class="support-empty">لا توجد نتائج.</p>';
       });
     }
-    const viewFns = { overview, registration, uniforms, parents, staff: staffView };
+    const viewFns = { overview, registration, uniforms, parents, staff: staffView, more: moreView };
 
     async function linkedNames(rows) {
       const lookup = {};
@@ -567,8 +620,18 @@
         current.filter = '';
         current.shown = 40;
       }
+      const moved = area !== current.area || !content.firstChild;
       current.view = null;
       current.area = area;
+      if (moved && window.AZM_APP_UI?.isApp()) {
+        window.scrollTo(0, 0);
+        content.classList.add('sup-enter');
+      } else content.classList.remove('sup-enter');
+      const tabKey = tabs.some(([key]) => key === area) ? area : 'more';
+      for (const tab of shell.querySelectorAll('.sup-tabs button')) {
+        if (tab.dataset.tab === tabKey) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
+      }
+      shell.querySelector('[data-sup-back]').hidden = tabKey !== 'more' || area === 'more';
       const navKey = views.has(area) ? area : 'records';
       for (const button of shell.querySelectorAll('.support-sidebar [data-nav]')) {
         if (button.dataset.nav === navKey) button.setAttribute('aria-current', 'page');
@@ -607,7 +670,7 @@
           (fields ? 'البحث عن حساب' : 'البحث بـ' + areas[area][3][searchKey]) + '</label><div>' + fields + '<input id="support-query" name="query" maxlength="80" value="' +
           escapeHtml(current.search) + '"><button class="btn btn-ghost btn-sm">بحث</button></div></form>');
       }
-      body.textContent = 'جاري التحميل…';
+      loading(body, 'جاري التحميل…');
       try {
         let query = sb.from(area).select(selectedFields(area), { count: 'exact' });
         const sort = order.split(',');
@@ -823,17 +886,20 @@
     function uniCount() {
       sb.from('uniform_orders').select('id', { count: 'exact', head: true }).eq('status', 'pending').then(({ count, error }) => {
         const b = shell.querySelector('.support-sidebar [data-area="uniforms"]');
+        if (!error) setCount('uniforms', count);
         if (b && !error) b.innerHTML = 'الزي' + (count ? ' <em class="support-count">' + count + '</em>' : '');
       });
     }
     function setProblemCount(n, pending) {
+      setCount('problems', n);
+      if (pending !== undefined) setCount('registration', pending);
       const button = shell.querySelector('.support-sidebar [data-area="problems"]');
       if (button) button.innerHTML = 'المشاكل' + (n ? ' <em class="support-count">' + n + '</em>' : '');
       const reqButton = shell.querySelector('.support-sidebar [data-area="registration"]');
       if (reqButton && pending !== undefined) reqButton.innerHTML = 'التسجيل' + (pending ? ' <em class="support-count">' + pending + '</em>' : '');
     }
     async function problems(body) {
-      body.textContent = 'نفحص المنصة…';
+      loading(body, 'نفحص المنصة…');
       const { list, failed, pending } = await findProblems();
       current.issues = list;
       setProblemCount(list.length, pending);
@@ -849,7 +915,7 @@
 
     /* ---------- قسم «الأسعار والمواعيد» ---------- */
     async function pricing(body) {
-      body.textContent = 'جاري التحميل…';
+      loading(body, 'جاري التحميل…');
       const [settings, groupsRes, coaches] = await Promise.all([
         sb.from('settings').select('key, value'),
         sb.from('groups').select('id, name, coach_id, is_active, group_slots(id, weekday, start_time, end_time)').order('name'),
@@ -907,6 +973,8 @@
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-dialog-close')) { if (!current.pending) dialog.close(); return; }
+      if (button.hasAttribute('data-sheet')) { rowSheet(button.closest('.sup-card, .sup-row')); return; }
+      if (button.dataset.tab && button.dataset.tab === current.area) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
       if (button.dataset.go) {
         const [target, preset] = button.dataset.go.split(':');
         current.preset = preset || '';
@@ -938,6 +1006,7 @@
       if (button.dataset.uniReason) { const ta = dialog.querySelector('#uni-reason'); ta.value = button.dataset.uniReason; ta.focus(); return; }
       if (button.dataset.uniReopen) {
         if (!window.confirm('هل تريد إعادة الطلب إلى المراجعة؟ سيختفي من لوحة المدرب حتى يُؤكَّد مجددًا.')) return;
+        if (dialog.open) dialog.close();
         sb.rpc('support_uniform', { p_id: button.dataset.uniReopen, p_action: 'reopen' }).then(({ error }) => { toast(error ? 'تعذّر التنفيذ' : 'رجع للمراجعة'); load(); });
         return;
       }
@@ -1111,6 +1180,11 @@
         current.pending = submit.disabled = false;
       }
     });
+    if (window.AZM_APP_UI) {
+      const blocked = () => current.pending;
+      window.AZM_APP_UI.pull({ shell, blocked: () => blocked() || dialog.open, refresh: () => load() });
+      window.AZM_APP_UI.sheet({ dialog, blocked });
+    }
     findProblems().then(r => setProblemCount(r.list.length, r.pending), () => {});
     uniCount();
     return load(startArea || 'overview');

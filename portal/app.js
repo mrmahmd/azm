@@ -782,7 +782,10 @@
     function item(v, ic, label, n) { return '<a href="#" data-staff-view="' + v + '"' + (staffView === v ? ' class="on" aria-current="page"' : '') + '>' + ic + '<span>' + label + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>'; }
     var nav = (support ? item('requests', icon, 'طلبات التسجيل', nr) : '') + item('new', icon2, 'المشتركون الجدد', nn) +
       (support ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '<span class="nav-soon">باقي الأقسام قريبًا</span>');
-    return '<div class="shell"><aside class="side"><div class="side-head"><img src="' + LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>' + (support ? 'الدعم الفني' : 'لوحة المدرب') + '</span></div></div><nav aria-label="أقسام اللوحة">' + nav + '</nav></aside>' +
+    // على جوال الدعم: شريط علوي فيه رجوع واسم الشاشة بدل القائمة والترويسة
+    var appbar = support ? '<header class="sup-appbar"><button type="button" data-support-home="registration" aria-label="رجوع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><h1>' + title + '</h1>' +
+      '<button type="button" data-refresh aria-label="تحديث"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 9M20 4v5h-5"/></svg></button></header>' : '';
+    return '<div class="shell' + (support ? ' support-sub' : '') + '">' + appbar + '<aside class="side"><div class="side-head"><img src="' + LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>' + (support ? 'الدعم الفني' : 'لوحة المدرب') + '</span></div></div><nav aria-label="أقسام اللوحة">' + nav + '</nav></aside>' +
       '<main class="main"><div class="topbar"><div class="who"><img src="' + LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name) + '<span class="role-badge">' + ROLE_NAMES[profile.role] + '</span></h1><p class="num">' + esc(profile.username) + '</p></div></div>' +
       '<div class="prow-actions"><button class="btn btn-ghost btn-sm" type="button" data-refresh>تحديث</button><button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' +
       '<h2 class="page-title">' + title + '</h2><p class="muted" style="margin-bottom:14px">' + desc + '</p>' + body + '</main></div>';
@@ -910,7 +913,8 @@
     var t = e.target.closest('[data-activate], [data-reject], [data-refresh], [data-support-home], [data-staff-view]');
     if (!t) return;
     if (t.hasAttribute('data-support-home')) {
-      if (profile && profile.role === 'support' && window.AZM_SUPPORT) { navPush({ kind: 'support', area: 'overview' }); openSupport(); }
+      var home = t.dataset.supportHome || 'overview';
+      if (profile && profile.role === 'support' && window.AZM_SUPPORT) { navPush({ kind: 'support', area: home }); openSupport(home); }
     }
     else if (t.dataset.staffView) {
       e.preventDefault();
