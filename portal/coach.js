@@ -6,6 +6,9 @@
 
   const MONTHS_LABEL = { 1: 'شهر', 2: 'شهران', 6: '6 أشهر', 12: 'سنة' };
   const METHOD = { salla: 'سلة', cash: 'نقدًا', card: 'بطاقة' };
+  const UI = window.AZM_APP_UI;
+  // أقسام الشريط السفلي على الجوال، والباقي في «المزيد»
+  const APP_TABS = [['home', 'الرئيسية'], ['attendance', 'الحضور'], ['players', 'المشتركون'], ['alerts', 'التنبيهات']];
   const SECTIONS = [
     ['home', 'الرئيسية', '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
     ['alerts', 'التنبيهات', '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'],
@@ -18,6 +21,7 @@
     ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'],
     ['manage', 'إدارة اللاعبين', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5 1.4 0 2.7.4 3.8 1.1"/><circle cx="18" cy="17" r="2.5"/><path d="M18 12.5v2M18 19.5v2M13.5 17h2M20.5 17h2"/>']
   ];
+  const KIDS_ICON = '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><circle cx="12" cy="12" r="2.3"/><path d="M8 18c.6-2 2-3 4-3s3.4 1 4 3"/>';
   const SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
   const ATT = { present: ['حاضر', 'ok'], absent: ['غائب', 'bad'], excused: ['بعذر', 'warn'] };
   const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -51,7 +55,7 @@
     const U = ui;
     const esc = U.esc;
     const isSupport = profile.role === 'support';
-    const st = { section: section === 'expenses' || section === 'custody' || SECTIONS.some(s => s[0] === section) ? section : 'home', data: null, filter: 'all', search: '', group: '', pstate: '', att: null, month: null };
+    const st = { section: section === 'expenses' || section === 'custody' || (section === 'more' && UI) || SECTIONS.some(s => s[0] === section) ? section : 'home', data: null, filter: 'all', search: '', group: '', pstate: '', att: null, month: null };
     const expenses = window.AZM_EXPENSES;
     const expenseState = { month: null, rows: undefined, version: 0, custody: undefined };
     const FIN = window.AZM_FINANCE;
@@ -268,15 +272,27 @@
     function shell(body) {
       const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length : 0;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
-      const nav = SECTIONS.filter(([key]) => key !== 'manage' || d?.canManage).map(([key, label, path]) => {
-        const n = key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : 0;
-        const active = st.section === key || (key === 'payments' && (st.section === 'expenses' || st.section === 'custody'));
-        const title = key === 'payments' && d?.canViewExpenses ? 'المالية' : label;
+      const shown = SECTIONS.filter(([key]) => key !== 'manage' || d?.canManage);
+      const count = key => key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : 0;
+      const name = (key, label) => key === 'payments' && d?.canViewExpenses ? 'المالية' : label;
+      const here = st.section === 'expenses' || st.section === 'custody' ? 'payments' : st.section;
+      const nav = shown.map(([key, label, path]) => {
+        const n = count(key), active = here === key, title = name(key, label);
         return '<a href="#" data-coach-section="' + key + '"' + (active ? ' class="on" aria-current="page"' : '') + '>' + icon(path) + '<span>' + title + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>';
-      }).join('') + (d?.myKids?.length ? '<a href="#" data-my-kids>' + icon('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><circle cx="12" cy="12" r="2.3"/><path d="M8 18c.6-2 2-3 4-3s3.4 1 4 3"/>') + '<span>أبنائي</span></a>' : '') + (isSupport ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '');
-      return '<div class="shell coach-shell"><aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة المدرب</span></div></div><nav aria-label="أقسام لوحة المدرب">' + nav + '</nav></aside>' +
+      }).join('') + (d?.myKids?.length ? '<a href="#" data-my-kids>' + icon(KIDS_ICON) + '<span>أبنائي</span></a>' : '') + (isSupport ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '');
+      let appBar = '', appTabs = '';
+      if (UI) {
+        const rest = shown.filter(([key]) => !APP_TABS.some(t => t[0] === key)), inTabs = APP_TABS.some(t => t[0] === here), cur = shown.find(([key]) => key === here);
+        appBar = UI.bar({ title: cur ? name(cur[0], cur[1]) : 'المزيد', back: inTabs || here === 'more' ? '' : 'data-coach-section="more"', refresh: 'data-coach-refresh' });
+        appTabs = UI.tabs({ attr: 'data-coach-section', current: inTabs ? here : 'more',
+          items: APP_TABS.map(([key, label]) => [key, label, icon(shown.find(s => s[0] === key)[2]), count(key)]).concat([['more', 'المزيد', UI.icons.more, count('new') + count('uniforms')]]) });
+        if (here === 'more') body = UI.more({ name: profile.full_name, role: (U.ROLE_NAMES[profile.role] || '') + ' · ' + profile.username, attr: 'data-coach-section',
+          items: rest.map(([key, label, path]) => [key, name(key, label), icon(path), count(key)]),
+          extra: (d?.myKids?.length ? UI.moreRow('data-my-kids', 'أبنائي', icon(KIDS_ICON)) : '') + (isSupport ? UI.moreRow('data-support-home', 'لوحة الدعم الفني', UI.icons.back) : '') });
+      }
+      return '<div class="shell coach-shell app-shell" data-view="' + st.section + '">' + appBar + '<aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة المدرب</span></div></div><nav aria-label="أقسام لوحة المدرب">' + nav + '</nav></aside>' +
         '<main class="main"><div class="topbar"><div class="who"><img src="' + U.LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name || '') + '<span class="role-badge">' + esc(U.ROLE_NAMES[profile.role] || '') + '</span></h1><p class="num">' + esc(profile.username) + '</p></div></div>' +
-        '<div class="prow-actions"><button class="btn btn-ghost btn-sm" type="button" data-coach-refresh>تحديث</button><button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' + body + '</main></div>';
+        '<div class="prow-actions"><button class="btn btn-ghost btn-sm" type="button" data-coach-refresh>تحديث</button><button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' + body + '</main>' + appTabs + '</div>';
     }
     function actionsHtml(actions, prefix) {
       return actions.map((a, j) => a.href ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + esc(a.href) + '">' + esc(a.label) + '</a>'
@@ -313,7 +329,7 @@
         '<section class="c-block"><h3>أهم التنبيهات</h3>' + alertList(list, 3) + '</section>';
     }
     function viewAlerts(d) {
-      return '<h2 class="page-title">التنبيهات</h2><p class="muted" style="margin-bottom:14px">كل ما ينبغي إنجازه، وبجانب كل تنبيه زر المعالجة.</p>' + alertList(alerts(d));
+      return '<h2 class="page-title">التنبيهات</h2><p class="muted app-intro" style="margin-bottom:14px">كل ما ينبغي إنجازه، وبجانب كل تنبيه زر المعالجة.</p>' + alertList(alerts(d));
     }
     function viewNew(d) {
       const filters = [['all', 'الكل'], ['available', 'بانتظار التسجيل'], ['pending', 'بانتظار التفعيل'], ['group', 'ناقص المجموعة'], ['live', 'ساري']];
@@ -324,7 +340,7 @@
           (st.filter === 'group' && s.startsWith('مفعّل')) || (st.filter === 'live' && s === 'ساري');
       });
       return '<div class="c-title"><h2 class="page-title">المشتركون الجدد</h2>' + (d.canRegister ? '<button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك</button>' : '') + '</div>' +
-        '<p class="muted" style="margin-bottom:12px">' + (d.canRegister ? 'أضف الطلب بالمدة والمبلغ لكل ابن. يكتب وليّ الأمر أسماء الأبناء عند التسجيل، وتربط المنصة كل ابن باشتراكه.' : 'المشتركون الجدد الذين سُجّلوا في مجموعاتك. تسجيل المشتركين الجدد من مهام الكابتن المسؤول عن التسجيل.') + '</p>' +
+        '<p class="muted app-intro" style="margin-bottom:12px">' + (d.canRegister ? 'أضف الطلب بالمدة والمبلغ لكل ابن. يكتب وليّ الأمر أسماء الأبناء عند التسجيل، وتربط المنصة كل ابن باشتراكه.' : 'المشتركون الجدد الذين سُجّلوا في مجموعاتك. تسجيل المشتركين الجدد من مهام الكابتن المسؤول عن التسجيل.') + '</p>' +
         '<div class="chips" style="margin-bottom:14px">' + filters.map(([k, l]) => '<button type="button" data-coach-filter="' + k + '"' + (st.filter === k ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</div>' +
         (list.length ? '<div class="c-list">' + list.map(o => orderCard(o, d)).join('') + '</div>' : '<p class="empty">لا توجد طلبات هنا.</p>');
     }
@@ -554,7 +570,7 @@
       const revenue = all.reduce((s, u) => s + Number(u.amount || 0), 0), direct = all.filter(u => u.source === 'academy');
       const g = id => (d.allGroups.find(x => x.id === id) || {}).name || 'بدون مجموعة';
       return '<div class="page-head"><h2 class="page-title">الزي الرياضي</h2>' + (d.canManage && !preview ? '<button type="button" class="btn btn-gold" data-uni-pick="open">＋ تسجيل زي مُباع</button>' : '') + '</div>' +
-        '<p class="muted" style="margin-bottom:12px">' + (d.canManage ? 'جميع قطع الزي المؤكَّدة في الأكاديمية. سجّل من اشترى الزي مباشرة من «تسجيل زي مُباع»، فيُضاف تلقائيًا إلى إيرادات الزي.' : 'الطلبات التي أكّدها الدعم الفني. سلّم كل لاعب الزي بالمقاس المدوَّن، ثم اضغط «تم التسليم».') + '</p>' +
+        '<p class="muted app-intro" style="margin-bottom:12px">' + (d.canManage ? 'جميع قطع الزي المؤكَّدة في الأكاديمية. سجّل من اشترى الزي مباشرة من «تسجيل زي مُباع»، فيُضاف تلقائيًا إلى إيرادات الزي.' : 'الطلبات التي أكّدها الدعم الفني. سلّم كل لاعب الزي بالمقاس المدوَّن، ثم اضغط «تم التسليم».') + '</p>' +
         '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--gold)"><b>' + waiting.length + '</b><span>بانتظار التسليم</span></div><div class="kpi" style="--c:var(--green)"><b>' + done.length + '</b><span>سُلِّم</span></div>' +
         '<div class="kpi" style="--c:var(--blue)"><b>' + money(revenue) + '</b><span>إيراد الزي (' + all.length + ' قطعة)</span></div></div>' +
         (waiting.length ? '<section class="c-block"><h3>جهّز هذه المقاسات</h3><div class="uni-prep">' + UNI_SIZES.map(sz => { const n = waiting.filter(u => u.size === sz).length; return '<span class="' + (n ? 'on' : '') + '"><b dir="ltr">' + sz + '</b><em>× ' + n + '</em></span>'; }).join('') + '</div></section>' : '') +
@@ -1188,7 +1204,7 @@
       const freeNow = live.filter(p => p.current && p.current.is_free).length;
       return '<div class="c-title-row"><h2 class="page-title">إدارة اللاعبين <span class="muted">(' + list.length + ')</span></h2>' +
         (preview ? '' : '<button type="button" class="btn btn-gold" data-manage="add:">＋ إضافة لاعب مباشر</button>') + '</div>' +
-        '<p class="muted" style="margin-bottom:12px">جميع لاعبي الأكاديمية. أضف لاعبًا مباشرة بدون حساب، وعدّل بياناته واشتراكه ومبلغه (أو اجعله مجانيًا)، وانقله أو جمّده أو أرشفه. كل عملية تُسجَّل باسمك، والمبالغ تظهر في المالية فورًا.</p>' +
+        '<p class="muted app-intro" style="margin-bottom:12px">جميع لاعبي الأكاديمية. أضف لاعبًا مباشرة بدون حساب، وعدّل بياناته واشتراكه ومبلغه (أو اجعله مجانيًا)، وانقله أو جمّده أو أرشفه. كل عملية تُسجَّل باسمك، والمبالغ تظهر في المالية فورًا.</p>' +
         '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--green)"><b>' + live.length + '</b><span>لاعب نشط</span></div>' + kpis +
         '<div class="kpi" style="--c:var(--gold)"><b>' + rows.filter(p => p.state === 'frozen').length + '</b><span>مجمَّد</span></div>' +
         (freeNow ? '<div class="kpi" style="--c:var(--gold)"><b>' + freeNow + '</b><span>مجاني</span></div>' : '') +
@@ -1511,23 +1527,37 @@
       });
     }
 
-    const views = { home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses, custody: viewCustody, manage: viewManage };
-    function render() {
-      root.innerHTML = shell(views[st.section](st.data));
+    const views = { more: () => '', home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses, custody: viewCustody, manage: viewManage };
+    // كل رسم للوحة يمر من هنا، علشان سلوك التطبيق على الجوال يتركّب على الشاشة الجديدة
+    let painted = '';
+    function paint(body) {
+      root.innerHTML = shell(body);
+      if (!UI) return;
+      const box = root.querySelector('.coach-shell');
+      if (painted !== st.section && UI.isApp()) box.classList.add('app-enter');
+      painted = st.section;
+      const rowTitle = { players: 'ملف المشترك', new: 'طلب الاشتراك', reports: 'التقرير الشهري', uniforms: 'طلب الزي', manage: 'ملف اللاعب' }[st.section];
+      if (rowTitle) UI.rows(root, box.querySelectorAll('.main > .c-list > .c-card'), rowTitle, { single: st.section === 'reports' });
+      UI.tables(box);
+      UI.pull({ shell: box, refresh: () => reload(true), blocked: () => !!st.uniPick || !!(st.section === 'attendance' && st.att?.marks) || !!document.querySelector('#modal-root > *') });
+    }
+    function render(keepScroll) {
+      const y = window.scrollY;
+      paint(views[st.section](st.data));
       if (st.section === 'uniforms' && st.uniPick && st.data?.canManage) wireUniPick();
-      window.scrollTo(0, 0);
+      window.scrollTo(0, keepScroll === true && UI?.isApp() ? y : 0);
     }
     async function reload(silent) {
-      if (!silent) root.innerHTML = shell('<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>');
+      if (!silent) paint('<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>' + (UI ? UI.skeleton : ''));
       try {
         st.data = await loadData();
         if (((st.section === 'expenses' || st.section === 'custody') && !st.data.canViewExpenses) || (st.section === 'manage' && !st.data.canManage)) st.section = 'home';
         expenseState.custody = undefined;
-        render();
+        render(silent === true);
         if (st.section === 'expenses') await loadExpenses();
         if (st.section === 'custody') await loadCustody();
       }
-      catch (e) { console.error(e); root.innerHTML = shell('<p class="empty">تعذّر تحميل البيانات. اضغط «تحديث».</p>'); }
+      catch (e) { console.error(e); paint('<p class="empty">تعذّر تحميل البيانات. اضغط «تحديث».</p>'); }
     }
 
     /* ---------- النوافذ ---------- */

@@ -1,0 +1,207 @@
+/* لوحة المدرب ولوحة المشرف العام بشكل تطبيق جوال.
+   الأساس (الشريط العلوي والسفلي، «المزيد»، اللوحة السفلية) في support-app.css، وهنا الخاص باللوحتين.
+   كل اللي هنا للشاشات الصغيرة، والكمبيوتر ما يتغيّرش. */
+@media (max-width: 850px) {
+  html:has(.app-shell) { overscroll-behavior-y: none; scroll-padding-top: 70px; }
+  .app-shell { --bar: calc(54px + env(safe-area-inset-top)); --tabs: calc(60px + env(safe-area-inset-bottom)); display: block; max-width: none; min-height: 100dvh; padding: 0 0 calc(var(--tabs) + 24px); }
+  .app-shell button, .app-shell a { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  .app-shell .side, .app-shell .topbar, .app-intro, .app-long, .app-shell .loading, .app-shell .app-wait { display: none; }
+  .app-shell .page-title, .app-shell .super-title { display: none; }
+  .app-shell[data-view="home"] .page-title { display: block; font-size: 1.15rem; margin: 2px 2px 12px; }
+  .app-shell .main { padding: 14px 16px 0; max-width: none; }
+  .app-shell.app-enter .main { animation: sup-in .22s var(--ease); }
+  body:has(.app-shell) .viewas-bar { position: static; }
+  .app-shell input:not([type="checkbox"], [type="radio"]), .app-shell select, .app-shell textarea,
+  body:has(.app-shell) .modal-box :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { font-size: 16px; min-height: 48px; }
+  .app-shell .empty, .app-shell .super-empty { padding: 28px 12px; text-align: center; }
+
+  /* الأرقام والكروت: خلفية واحدة بدون إطارات متداخلة */
+  .app-shell .kpis { gap: 10px; }
+  .app-shell .kpi { padding: 12px 14px; border: 0; background: var(--ink-2); }
+  .app-shell .kpi::before { display: none; }
+  .app-shell .kpi b, .app-shell .super-kpis .kpi strong { font-size: 1.35rem; line-height: 1.4; }
+  .app-shell .kpi span { font-size: .8rem; }
+  .app-shell .kpis > .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .app-shell .c-block { margin-top: 22px; }
+  .app-shell .c-block > h3 { font-size: .88rem; color: var(--text-soft); margin: 0 2px 8px; }
+  .app-shell .c-card { border-color: transparent; background: var(--ink-2); }
+  .app-shell .c-card .prow-actions .btn { min-height: 44px; flex: 1 1 auto; }
+  .app-shell .chips:not(.sup-chips), .app-shell .fin-chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
+  .app-shell .chips::-webkit-scrollbar, .app-shell .fin-chips::-webkit-scrollbar { display: none; }
+  .app-shell .chips button, .app-shell .fin-chips button { flex: none; min-height: 38px; border-color: transparent; background: var(--ink-3); }
+  .app-shell .chips button.on, .app-shell .fin-chips button.on { background: var(--gold); }
+  .app-shell .c-title, .app-shell .page-head, .app-shell .c-title-row { display: block; margin-bottom: 12px; }
+  .app-shell :is(.c-title, .page-head, .c-title-row) > .btn { width: 100%; min-height: 48px; border-radius: 14px; }
+  .app-shell[data-view="home"] .kpis + .prow-actions .btn { flex: 1 1 auto; min-height: 48px; padding-inline: 10px; font-size: 13.5px; white-space: nowrap; border-radius: 14px; }
+  .app-shell .c-sessions li .btn { min-height: 44px; }
+
+  /* البحث والتصفية */
+  .app-shell .c-filters { display: flex; gap: 8px; }
+  .app-shell .c-filters input { flex: 1 1 60%; order: 0; border-color: transparent; border-radius: 14px; background: var(--ink-3); }
+  .app-shell .c-filters .btn { order: 1; flex: 0 0 64px; min-height: 48px; border-radius: 14px; }
+  .app-shell .c-filters select { order: 2; flex: 1 1 28%; border-color: transparent; border-radius: 14px; background: var(--ink-3); padding-inline: 10px; font-size: 14px; text-overflow: ellipsis; }
+
+  /* الكارت صف، وتفاصيله وأزراره في اللوحة السفلية */
+  .c-list:has(> .app-row) { grid-template-columns: minmax(0, 1fr); gap: 0; margin-inline: -16px; border-top: 1px solid var(--line); }
+  .app-shell .app-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; align-content: center; min-height: 70px; padding: 12px 16px; padding-inline-end: 42px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .app-row:active { background: rgba(255, 255, 255, .05); }
+  .app-row > :not(.c-head, .sup-open) { display: none; }
+  .app-row:not(:has(.avatar, .uni-size-big)) > .c-head + .muted { display: block; font-size: .84rem; }
+  .app-row:has(.avatar, .uni-size-big) .c-head { flex-wrap: nowrap; gap: 12px; }
+  .app-row .c-head > div { flex: 1; min-width: 0; }
+  .app-row .avatar { flex: none; width: 44px; height: 44px; }
+  .app-row .c-head h3 { font-size: 1rem; line-height: 1.5; }
+  .app-row .c-head .muted { font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-row .c-head > .st { flex: none; }
+  .app-sheet-body { display: grid; gap: 12px; }
+  .app-sheet-body .c-head .avatar { width: 52px; height: 52px; font-size: 1.25rem; }
+  .app-sheet-body .c-head h3 { font-size: 1.1rem; }
+  .app-sheet-body .c-head > div { flex: 1; min-width: 0; }
+  .app-sheet-body > .muted { font-size: .92rem; line-height: 1.9; }
+  .app-sheet-body > .prow-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+  .app-sheet-body > .prow-actions .btn { min-height: 50px; font-size: 15px; border-radius: 14px; }
+  .app-sheet-body > .prow-actions .btn:is(.btn-gold, :only-child), .app-sheet-body > .prow-actions:not(:has(.btn-gold)) .btn:first-child:nth-last-child(odd),
+  .app-sheet-body > .prow-actions:has(.btn-gold) .btn:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .app-sheet-body .c-items .btn { min-height: 44px; }
+
+  /* إدارة اللاعبين: الأرقام شريط بيتسحب بدل 6 مربعات */
+  .app-shell[data-view="manage"] .kpis { display: flex; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
+  .app-shell[data-view="manage"] .kpis::-webkit-scrollbar { display: none; }
+  .app-shell[data-view="manage"] .kpi { flex: none; min-width: 104px; }
+  .app-shell .c-card .prow { flex-wrap: nowrap !important; }
+  .app-shell .c-card .prow > div { min-width: 0; }
+  .app-shell .c-card .prow .btn { flex: none; min-height: 44px; }
+
+  /* الحضور */
+  .app-shell .att-tabs { display: flex; }
+  .app-shell .att-tabs button { flex: 1; min-height: 42px; }
+  .app-shell .att-bar, .app-shell .uni-pick-panel { bottom: calc(var(--tabs) + 8px); }
+  .app-shell .att-bar .btn { min-height: 46px; }
+
+  /* الجداول: كل سجل صف */
+  .app-shell :is(.table-wrap, .ftable-wrap, .super-table):has(> .app-table), .super-dialog :is(.table-wrap, .ftable-wrap):has(> .app-table) { overflow: visible; border: 0; border-radius: 0; background: none; container-type: normal; }
+  .app-table, .app-table :is(tbody, tfoot) { display: block; width: 100%; min-width: 0 !important; }
+  .app-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .app-table tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .app-table tbody tr::before { content: ''; order: 2; flex: 0 0 100%; }
+  .app-table tbody tr > :is(td, th) { order: 3; min-width: 0; max-width: none; padding: 0 !important; border: 0 !important; background: none !important; color: var(--text-soft); font-size: .8rem; font-weight: 500; text-align: start; white-space: normal; }
+  .app-table tbody tr > .c-t { order: 0; flex: 1 1 0; color: var(--text); font-size: .96rem; font-weight: 700; line-height: 1.55; overflow-wrap: anywhere; }
+  .app-table tbody tr > .c-t small { display: block; color: var(--text-soft); font-size: .8rem; font-weight: 500; }
+  .app-table tbody tr > .c-e { order: 1; flex: none; max-width: 50%; color: var(--text); font-size: .98rem; font-weight: 800; text-align: end; }
+  .app-table tbody tr > .c-e .st { font-size: .74rem; }
+  .app-table .c-m[data-label]::before { content: attr(data-label); }
+  .app-table tbody tr > .c-x { display: none; }
+  .app-table tbody tr > .c-a { order: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; margin-top: 8px; }
+  .app-table .c-a .btn { min-height: 42px; margin: 0; flex: 1 1 0; }
+  .app-table .c-a .btn.fin-danger { flex: 0 0 auto; }
+  .app-table .fday { display: inline; }
+  .app-table .fday b { font: inherit; }
+  .app-table .fday small { display: none; }
+  .app-table .has-open { padding-inline-end: 26px !important; }
+  .app-table .has-open:active { background: rgba(255, 255, 255, .05); }
+  .app-table .c-open, .app-table .c-open .btn { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .app-table .c-open .btn { justify-content: flex-end; padding: 0; border: 0; background: none; font-size: 0; }
+  .app-table .c-open .btn::after { content: '‹'; font-size: 26px; line-height: 1; color: var(--text-soft); }
+  .app-table tfoot tr { display: flex; justify-content: space-between; align-items: center; padding: 14px 0 4px; }
+  .app-table tfoot :is(td, th) { display: block; padding: 0; border: 0 !important; background: none !important; font-weight: 800; }
+  .app-table tfoot :is(td, th):empty { display: none; }
+  .app-table :is(.num, .c-m), .app-shell .c-block b.num { direction: rtl; unicode-bidi: isolate; }
+  .app-shell [data-coach-expense-filter] { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 10px; }
+  .app-shell [data-coach-expense-filter] .btn { min-height: 48px; border-radius: 14px; }
+  .app-shell [data-coach-expense-filter] .btn-gold { grid-column: 1 / -1; }
+  .app-shell .c-block .kpis + .prow-actions .btn { flex: 1 1 40%; min-height: 48px; border-radius: 14px; }
+
+  /* لوحة المشرف العام */
+  .supervisor-shell .card { padding: 16px; border: 0; border-radius: 18px; background: var(--ink-2); }
+  .supervisor-shell .card > h3, .supervisor-shell .fcard-head h3 { font-size: 1rem; }
+  .supervisor-shell .grid { gap: 12px; }
+  .supervisor-shell form.super-tools { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 10px; }
+  .supervisor-shell form.super-tools label { min-width: 0; }
+  .supervisor-shell form.super-tools label:has([type="search"]), .supervisor-shell form.super-tools:not(:has([type="search"])) label:nth-of-type(3), .supervisor-shell form.super-tools .btn { grid-column: 1 / -1; }
+  .supervisor-shell form.super-tools :is(input, select) { width: 100%; max-width: none; border-color: transparent; border-radius: 14px; background: var(--ink-3); }
+  .supervisor-shell form.super-tools .btn { min-height: 48px; border-radius: 14px; }
+  .supervisor-shell div.super-tools { flex-wrap: nowrap; }
+  .supervisor-shell div.super-tools .btn { flex: 1 1 0; min-height: 44px; }
+  .supervisor-shell .super-pager .btn { min-height: 44px; }
+  .supervisor-shell .super-chart li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) auto; }
+
+  /* المالية */
+  .supervisor-shell .fin-top, .supervisor-shell .fin-top-tools { display: flex; flex-wrap: nowrap; width: 100%; gap: 8px; }
+  .supervisor-shell .fin-top { margin-bottom: 12px; }
+  .supervisor-shell .fin-switch { flex: 1; min-width: 0; border: 0; background: var(--ink-2); }
+  .supervisor-shell .fin-switch label { flex: 1; min-width: 0; }
+  .supervisor-shell .fin-switch select { width: 100%; min-width: 0; min-height: 44px; }
+  .supervisor-shell .fin-arrow { flex: none; width: 44px; height: 44px; }
+  .supervisor-shell .fin-report-btn { flex: none; min-height: 52px; padding-inline: 16px; border-radius: 999px; }
+  .app-shell .finance-tabs { position: sticky; top: calc(var(--bar) + 6px); z-index: 10; width: 100%; gap: 2px; border: 0; background: var(--ink-3); box-shadow: 0 -8px 0 #0b1712; overflow: visible; }
+  .app-shell .finance-tabs button { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 0 4px; font-size: 13.5px; }
+  .supervisor-shell .fin-period-label { margin: 0 2px 10px; font-size: .8rem; }
+
+  /* «كم تبقّى؟» هو الرقم الكبير، والداخل والمصروف تحته جنب بعض */
+  .supervisor-shell .fhero { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .supervisor-shell .fhero-stat { align-content: start; gap: 4px; padding: 14px; border: 0; }
+  .supervisor-shell .fhero-stat:nth-child(3) { order: -1; grid-column: 1 / -1; padding: 18px 16px; }
+  .supervisor-shell .fhero-stat strong .amt { font-size: 1.45rem; }
+  .supervisor-shell .fhero-stat:nth-child(3) strong .amt { font-size: 2.3rem; }
+  .supervisor-shell .fhero-label { font-size: 13px; }
+  .supervisor-shell .fin-story { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 12px; padding: 16px; border: 0; }
+  .supervisor-shell .fin-story p { font-size: 13.5px; line-height: 1.95; color: var(--text-soft); }
+  .supervisor-shell .fin-cash { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 0 0 12px; border-top: 0; border-bottom: 1px solid var(--line); }
+  .supervisor-shell .fin-cash span { flex: 1 1 auto; font-size: 13px; }
+  .supervisor-shell .fin-cash small { flex-basis: 100%; max-width: none; }
+  .supervisor-shell .fin-attn li { grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; }
+  .supervisor-shell .fin-attn li > * { grid-row: 1; }
+  .supervisor-shell .fin-attn li > .att-text { grid-column: 2; }
+  .supervisor-shell .fin-attn li > .att-amt { grid-column: 2; grid-row: 2; justify-self: start; }
+  .supervisor-shell .fin-attn li > span:empty:not(.att-dot) { display: none; }
+  .supervisor-shell .fin-attn li > .btn { grid-column: 3; grid-row: 1 / span 2; align-self: center; min-height: 44px; }
+
+  .supervisor-shell .fcards { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .supervisor-shell .fcard { padding: 14px; border: 0; background: var(--ink-2); }
+  .supervisor-shell .card .fcard { background: var(--ink-3); }
+  .supervisor-shell .fcard::before { display: none; }
+  .supervisor-shell .fcard.hero, .supervisor-shell .fcards:not(:has(.hero)) .fcard:last-child:nth-child(odd), .supervisor-shell .fcards:has(.hero) .fcard:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .supervisor-shell .fcard strong .amt { font-size: 1.3rem; }
+  .supervisor-shell .fcard.hero strong .amt { font-size: 2rem; }
+
+  .supervisor-shell .fin-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .supervisor-shell .fin-actions .btn { min-height: 48px; border-radius: 14px; white-space: normal; line-height: 1.4; }
+  .supervisor-shell .fin-actions .btn:last-child { grid-column: 1 / -1; min-height: 44px; }
+  .supervisor-shell .mv-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+  .supervisor-shell .mv-totals span { display: grid; justify-items: center; gap: 0; padding: 8px 6px; border-radius: 14px; background: var(--ink-3); font-size: 12px; }
+  .supervisor-shell .mv-totals .amt { font-size: 1.1rem; }
+  .supervisor-shell .card .fin-chips { margin-inline: -16px; }
+  .supervisor-shell .ftools { flex-wrap: nowrap; gap: 8px; }
+  .supervisor-shell .ftools .fsearch { flex: 1; min-width: 0; }
+  .supervisor-shell .ftools input { width: 100%; border-color: transparent; border-radius: 14px; background: var(--ink-3); }
+  .supervisor-shell .ftools .btn { min-height: 48px; border-radius: 14px; }
+  .app-table .mv-tag { padding: 0 8px; font-size: .72rem; }
+  .app-table .mv-due .c-a .mv-tag { align-self: center; }
+  .supervisor-shell .fcard-head .btn { width: 100%; min-height: 46px; border-radius: 14px; }
+  .supervisor-shell .fixed-item { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; border: 0; background: var(--ink-3); }
+  .supervisor-shell .fi-amt { justify-items: end; }
+  .supervisor-shell .fi-act { grid-column: 1 / -1; }
+  .supervisor-shell .fi-act .btn { flex: 1; min-height: 44px; }
+  .supervisor-shell details.fin-more > summary { min-height: 32px; }
+
+  /* اللوحة السفلية للمشرف */
+  .super-dialog { width: 100%; max-width: 100%; max-height: 90dvh; margin: auto 0 0; padding: 0 18px calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: 24px 24px 0 0; overscroll-behavior: contain; transition: transform .2s var(--ease); }
+  .super-dialog[open] { animation: sup-up .28s var(--ease); }
+  .super-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  .super-dialog > form[method="dialog"] { position: sticky; top: 16px; z-index: 3; float: inline-end; }
+  .super-dialog h2 { position: sticky; top: 0; z-index: 2; margin: 0 -18px 10px; padding: 24px 18px 12px; padding-inline-end: 96px; background: var(--ink-2); font-size: 1.15rem; line-height: 1.6; touch-action: none; }
+  .super-dialog h2::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: rgba(255, 255, 255, .25); }
+  .super-dialog .super-profile { clear: both; }
+  .super-dialog .profile-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .super-dialog .profile-grid > * { min-width: 0; border: 0; background: var(--ink-3); }
+  .super-dialog .super-profile .btn { min-height: 48px; border-radius: 14px; }
+
+  /* نوافذ النماذج: عرض الشاشة كله من تحت */
+  body:has(.app-shell) .modal-box { max-width: none; max-height: 92dvh; border-width: 1px 0 0; background: var(--ink-2); overscroll-behavior: contain; }
+  body:has(.app-shell) .modal-box .actions .btn { min-height: 50px; border-radius: 14px; }
+}
+@media (max-width: 350px) {
+  .supervisor-shell .fin-switch select { font-size: .84rem; padding: 0; }
+  .supervisor-shell .fin-arrow { width: 36px; }
+  .supervisor-shell .fin-report-btn { padding-inline: 12px; }
+}

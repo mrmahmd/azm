@@ -100,7 +100,16 @@
       fin: { method: '', status: '', group: '', search: '' }, financeView: 'statement', mv: { kind: '', q: '' }
     };
 
-    root.innerHTML = '<div class="shell supervisor-shell"><aside class="side"><div class="side-head">' +
+    // الجوال: أهم 4 أقسام في الشريط السفلي والباقي في «المزيد»
+    const UI = window.AZM_APP_UI, ic = UI ? UI.svg : () => '';
+    const appIcons = { overview: ic('<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'), finance: ic('<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'),
+      players: ic('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.6.1 4.6 1.8 5.3 4.5"/>'),
+      subscriptions: ic('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8.5 14.5l2.5 2.5 4.5-5"/>'), reports: ic('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'),
+      uniforms: ic('<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>') };
+    const appTabs = ['overview', 'finance', 'players', 'subscriptions', 'reports', 'uniforms'].filter(key => granted.includes(key)).slice(0, 4);
+    const appRest = granted.filter(key => !appTabs.includes(key));
+    const appName = key => key === 'overview' ? 'الرئيسية' : tabs[key];
+    root.innerHTML = '<div class="shell supervisor-shell app-shell">' + (UI ? UI.bar({ title: '', back: 'data-super-tab="more"', refresh: 'data-super-refresh' }) : '') + '<aside class="side"><div class="side-head">' +
       '<img src="../assets/azm-logo.webp" alt=""><div><b>أكاديمية عزم</b><span>لوحة المشرف العام</span></div></div>' +
       '<nav aria-label="أقسام المشرف العام">' + granted.map(key => '<a href="#super-' + key + '" data-super-tab="' +
         key + '">' + tabs[key] + '</a>').join('') + '</nav></aside><main class="main"><div class="topbar">' +
@@ -109,7 +118,8 @@
       '<button class="btn btn-ghost btn-sm" type="button" data-super-refresh>تحديث</button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' +
       '<p class="super-note" role="status" data-super-fin-update hidden></p>' +
-      '<div class="super-content"></div></main><dialog class="super-dialog" aria-labelledby="super-detail-title"></dialog></div>';
+      '<div class="super-content"></div></main>' + (UI ? UI.tabs({ attr: 'data-super-tab', current: '', items: appTabs.map(key => [key, appName(key), appIcons[key]]).concat([['more', 'المزيد', UI.icons.more]]) }) : '') +
+      '<dialog class="super-dialog" aria-labelledby="super-detail-title"></dialog></div>';
 
     const shell = root.querySelector('.supervisor-shell');
     const content = shell.querySelector('.super-content');
@@ -173,8 +183,27 @@
       const actors = tab !== 'overview' && actorIds.some(Boolean) ? await read.paymentActors([...new Set(actorIds.filter(Boolean))]) : [];
       return { ...shared, ...result, period, periodMode, actors: D.index(actors), parents: D.index(parents || []) };
     }
+    function appPlace(tab) {
+      if (!UI) return;
+      const inTabs = appTabs.includes(tab);
+      shell.dataset.view = tab;
+      shell.querySelector('.sup-appbar h1').textContent = tab === 'more' ? 'المزيد' : appName(tab);
+      shell.querySelector('.sup-appbar [data-super-tab]').hidden = inTabs || tab === 'more';
+      for (const button of shell.querySelectorAll('.sup-tabs button')) {
+        if (button.dataset.tab === (inTabs ? tab : 'more')) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+      }
+    }
+    function showMore() {
+      state.sequence++; state.tab = 'more'; state.dataset = state.output = null; financeUpdate.hidden = true;
+      for (const link of shell.querySelectorAll('.side [data-super-tab]')) { link.classList.remove('on'); link.removeAttribute('aria-current'); }
+      appPlace('more');
+      content.innerHTML = UI.more({ name: profile.full_name, role: 'المشرف العام', attr: 'data-super-tab', items: appRest.map(key => [key, tabs[key], appIcons[key]]) });
+      window.scrollTo(0, 0);
+    }
     async function load(tab = state.tab) {
+      if (tab === 'more' && UI) { showMore(); return; }
       if (!can(tab)) return;
+      if (tab !== state.tab && UI?.isApp()) window.scrollTo(0, 0);
       const version = ++state.sequence;
       const keepFinance = tab === 'finance' && state.tab === tab && state.dataset;
       state.tab = tab;
@@ -184,12 +213,13 @@
         if (selected) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
       }
+      appPlace(tab);
       financeUpdate.hidden = !keepFinance;
       financeUpdate.textContent = keepFinance ? 'جاري تحديث بيانات المالية…' : '';
       if (!keepFinance) {
         state.output = null;
         state.dataset = null;
-        content.innerHTML = title() + '<p class="super-note" role="status">جاري تحديث البيانات…</p>';
+        content.innerHTML = title() + '<p class="super-note app-wait" role="status">جاري تحديث البيانات…</p>' + (UI ? UI.skeleton : '');
       }
       try {
         const dataset = await fetchData(tab);
@@ -347,11 +377,11 @@
     function financeNav(period) {
       const active = state.financeView === 'revenue' ? 'moves' : state.financeView;
       return '<div class="fin-top">' + title() + '<div class="fin-top-tools">' + monthSwitch() +
-        '<button class="btn btn-gold btn-sm fin-report-btn" type="button" data-super-fin-report><span aria-hidden="true">⬇</span> التقرير المالي PDF</button></div></div>' +
+        '<button class="btn btn-gold btn-sm fin-report-btn" type="button" data-super-fin-report><span aria-hidden="true">⬇</span> <span><span class="app-long">التقرير المالي </span>PDF</span></button></div></div>' +
         '<nav class="parent-tabs finance-tabs" aria-label="أقسام المالية">' +
         finViews.map(([key, label]) =>
           '<button type="button" data-super-fin-view="' + key + '" aria-pressed="' + (active === key) + '"' +
-          (active === key ? ' class="on"' : '') + '>' + label + '</button>').join('') + '</nav>' +
+          (active === key ? ' class="on"' : '') + '>' + label.replace('المصروفات ', '<span class="app-long">المصروفات </span>') + '</button>').join('') + '</nav>' +
         '<p class="fin-period-label">' + escape(period.label) + (period.all ? '' : periodSelection.month === currentMonth ? ' · الشهر الحالي حتى اليوم' : '') + '</p>';
     }
     // اختيار الشهر بأسهم + قائمة (بدل الشرائح ونموذج الفترة)
@@ -1063,6 +1093,7 @@
       const scrollLeft = previousTable?.scrollLeft || 0;
       const tableFocused = previousTable && previousTable === document.activeElement;
       content.innerHTML = pages[state.tab](state.dataset);
+      UI?.tables(content);
       const nextTable = content.querySelector('.super-fin-ledger .super-table');
       if (nextTable) {
         nextTable.scrollLeft = scrollLeft;
@@ -1072,6 +1103,7 @@
     function shellDialog(title, body) {
       dialog.innerHTML = '<form method="dialog"><button type="submit" class="btn btn-ghost btn-sm super-close">إغلاق</button></form>' +
         '<h2 id="super-detail-title">' + escape(title) + '</h2><div class="super-profile">' + body + '</div>';
+      UI?.tables(dialog);
       if (!dialog.open) dialog.showModal();
     }
     function detailsGrid(fields) {
@@ -1134,6 +1166,10 @@
       }
     }
     dialog.addEventListener('close', () => { state.detail++; dialog.replaceChildren(); });
+    if (UI) {
+      UI.pull({ shell, blocked: () => dialog.open || state.tab === 'more', refresh: () => load() });
+      UI.sheet({ dialog, blocked: () => false, handle: 'h2', locked: 'form:not([method="dialog"])' });
+    }
     shell.addEventListener('click', event => {
       const control = event.target.closest('button, a');
       if (!control) return;
@@ -1281,7 +1317,7 @@
         load();
       }
     });
-    await load(startTab && can(startTab) ? startTab : undefined);
+    await load(startTab && (can(startTab) || startTab === 'more') ? startTab : undefined);
   }
 
   window.AZM_SUPERVISOR = { open };
