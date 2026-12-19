@@ -1,7 +1,8 @@
 /* لوحة ولي الأمر: الرئيسية، مواعيد التدريب، الاشتراك، الزي الرياضي، الحضور والتقارير، حسابي
    على الكمبيوتر قائمة جانبية، وعلى الجوال شريط أيقونات تحت الشاشة.
    الزي: ولي الأمر يشتري من سلة ويرجع يكتب رقم الطلب ومقاس كل ابن، والدعم الفني يأكد،
-   وبعدها يظهر عند المدرب ويسلّمه في الملعب. */
+   وبعدها يظهر عند المدرب ويسلّمه في الملعب.
+   شاشات الجوال (شكل التطبيق) في parent-app.js، وبتستخدم نفس البيانات والأحداث اللي هنا. */
 (function () {
   'use strict';
 
@@ -14,6 +15,10 @@
   const numFmt = new Intl.NumberFormat('ar-SA-u-nu-latn', { maximumFractionDigits: 2 });
   const money = n => numFmt.format(Number(n) || 0) + ' ريال';
   const icon = path => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
+  // حصة واحدة، حصتين، 3 حصص، 11 حصة
+  const plural = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? n + ' ' + few : n + ' ' + many;
+  const sessionsText = n => plural(n, 'حصة واحدة', 'حصتين', 'حصص', 'حصة');
+  const daysText = n => plural(n, 'يوم واحد', 'يومين', 'أيام', 'يوم');
   const JERSEY = '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>';
   const SECTIONS = [
     ['home', 'الرئيسية', 'الرئيسية', '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
@@ -28,12 +33,22 @@
     confirmed: ['مؤكد · جاهز للاستلام', 'st-ok'], delivered: ['تم الاستلام', 'st-ok']
   };
 
-  function open({ sb, profile, root, ui, section, kid, viewing, staffKids }) {
+  const A = window.AZM_APP_UI;
+  let live = null; // اللوحة المفتوحة: الرجوع بين شاشاتها ما يحمّلش البيانات من جديد
+
+  function open(args) {
+    if (live && live.shell.isConnected && live.id === args.profile.id && live.viewing === !!args.viewing) return live.show(args.section, args.kid);
+    return create(args);
+  }
+
+  function create({ sb, profile, root, ui, section, kid, viewing, staffKids }) {
     const U = ui, esc = U.esc, C = window.AZM_CONFIG || {};
     const UNIFORM_URL = C.uniformUrl || 'https://salla.sa/sorog/الزي-الرياضي-أكاديمية-عزم/p281073959';
     const SUPPORT_WA = C.supportWhatsapp || '966552019074';
     const shopKey = 'azm-uniform-shop-' + profile.id;
-    const st = { section: SECTIONS.some(s => s[0] === section) ? section : 'home', kid: kid || null, d: null };
+    const valid = s => s === 'alerts' || SECTIONS.some(x => x[0] === s) ? s : 'home'; // «التنبيهات» شاشة في تطبيق الجوال بس
+    const st = { section: valid(section), kid: kid || null, d: null, day: null, pushed: false };
+    let kidHtml = {}; // الحضور والتقارير المحمّلة لكل ابن، لحد التحديث الجاي
     const first = (profile.full_name || '').split(' ')[0];
 
     /* ---------- تواريخ ---------- */
@@ -104,6 +119,7 @@
       if (notices.error) console.error(notices.error);
       st.d = { kids, absences: abs, notices: notices.error ? [] : notices.data, reports: reports.error ? [] : reports.data, sessions: sessions.error ? [] : sessions.data,
         news: (news.error ? [] : news.data).filter(n => !n.group_id || gids.includes(n.group_id)) };
+      st.at = Date.now(); kidHtml = {};
     }
 
     /* ---------- حالة الاشتراك ---------- */
@@ -117,7 +133,7 @@
       const remain = Math.max(0, total - done);
       const frozen = left >= 0 && frozenOn(p, t);
       const badge = left < 0 ? '<span class="st st-bad">منتهي</span>' : frozen ? '<span class="st st-info">متجمّد لحد ' + U.fmt(frozen.end_date) + '</span>' : !started ? '<span class="st st-info">يبدأ ' + U.fmt(s.start_date) + '</span>'
-        : left <= 7 ? '<span class="st st-warn">باقي ' + left + ' يوم</span>' : '<span class="st st-ok">نشط</span>';
+        : left <= 7 ? '<span class="st st-warn">' + (left ? 'باقي ' + daysText(left) : 'ينتهي النهارده') + '</span>' : '<span class="st st-ok">نشط</span>';
       return { s, left, started, total, done, remain, badge, expired: left < 0, soon: left >= 0 && left <= 7 && !p.upcoming };
     }
     function ring(value, total, label, color) {
@@ -166,7 +182,41 @@
         '<div class="prow-actions">' + (staffKids ? '<button class="btn btn-gold btn-sm" type="button" data-back-coach aria-label="رجوع للوحة المدرب">رجوع</button>' : '') + '<button class="btn btn-ghost btn-sm" type="button" data-pp-refresh>تحديث</button>' + (viewing || staffKids ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button>') + '</div></div>' +
         '<div class="pp-body" aria-live="polite">' + body + '</div></main>';
     }
+    /* ---------- شكل التطبيق على الجوال ----------
+       الشريطين ثابتين، والمحتوى بس هو اللي بيتغيّر. التحديث بيحصل والبيانات القديمة ظاهرة، ومكان التمرير محفوظ لكل شاشة. */
+    const appRoot = document.createElement('div'), scrolls = {};
+    appRoot.innerHTML = '<div class="pa-top"></div><main class="main pa-main" aria-live="polite"></main><div class="pa-bottom"></div>';
+    let painted = null;
+    A.pull({ shell: appRoot, refresh, blocked: () => !st.d || !!document.querySelector('#modal-root > *') });
+    const screens = window.AZM_PARENT_APP({ st, U, C, esc, profile, viewing, staffKids, today, toDate, addDays, dayDiff, DAYS, AR_MONTHS, METHOD, money, sessionsText, daysText, firstName, subInfo, upcoming, alertsList, unseenAbsences, whenAgo, newReport, kidOf: id => kidOf(id) });
+    function appChrome() { appRoot.children[1].innerHTML = screens.bar(); appRoot.lastChild.innerHTML = screens.tabs(); }
+    function appError(e) { console.error(e); return '<div class="pa-empty"><b>تعذّر التحميل</b><p>' + esc(U.friendly(e)) + '</p><button class="btn btn-gold" type="button" data-pp-refresh>حاول مرة ثانية</button></div>'; }
+    async function renderApp() {
+      const main = appRoot.querySelector('.pa-main');
+      shell.classList.add('app-shell'); history.scrollRestoration = 'manual';
+      if (shell.firstChild !== appRoot) { shell.replaceChildren(appRoot); painted = null; }
+      if (!st.d) { appChrome(); main.innerHTML = A.skeleton; painted = null; try { await load(); } catch (e) { main.innerHTML = appError(e); return; } if (!shell.isConnected) return; }
+      const moved = painted !== st.section, y = moved ? scrolls[st.section] || 0 : window.scrollY;
+      main.innerHTML = { home: screens.home, alerts: screens.alerts, schedule: screens.schedule, subscription: screens.subscription, uniform: viewUniform, progress: viewProgress, account: screens.account }[st.section]();
+      appChrome();
+      if (moved) { main.className = 'main pa-main v-' + st.section; void main.offsetWidth; main.classList.add(screens.parentOf[st.section] ? 'push' : 'enter'); }
+      painted = st.section;
+      if (st.section === 'progress') loadKid();
+      window.scrollTo(0, y);
+    }
+    async function refresh() {
+      if (!A.isApp() || !st.d) { st.d = null; return render(); }
+      try { await load(); } catch (e) { console.error(e); U.toast(U.friendly(e)); return; }
+      if (shell.isConnected) return render();
+    }
+    const media = window.matchMedia('(max-width: 850px)');
+    const onMedia = () => { if (shell.isConnected) render(); else media.removeEventListener('change', onMedia); };
+    media.addEventListener('change', onMedia);
+
     async function render() {
+      if (A.isApp()) return renderApp();
+      shell.classList.remove('app-shell'); painted = null;
+      if (st.section === 'alerts') st.section = 'home';
       if (!st.d) { frame('<div class="loading pp-loading"><div><div class="spinner"></div>جاري التحميل…</div></div>'); try { await load(); } catch (e) { console.error(e); frame('<div class="pp-empty"><h2>تعذّر التحميل</h2><p class="muted">' + esc(U.friendly(e)) + '</p><button class="btn btn-gold" type="button" data-pp-refresh>حاول مرة ثانية</button></div>'); return; } }
       const views = { home: viewHome, schedule: viewSchedule, subscription: viewSubscription, uniform: viewUniform, progress: viewProgress, account: viewAccount };
       frame(views[st.section]());
@@ -174,8 +224,15 @@
       if (st.section === 'account') bindAccount();
       window.scrollTo(0, 0);
     }
+    function show(section, kidId) {
+      if (painted) scrolls[painted] = window.scrollY;
+      st.section = valid(section); st.kid = kidId || null; st.pushed = false;
+      return render();
+    }
     function go(section, kidId) {
-      st.section = section; st.kid = kidId || null; closeAny();
+      if (A.isApp() && section === st.section && !kidId) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; } // الضغط على التبويب المفتوح يطلّع لأوله
+      if (painted) { scrolls[painted] = window.scrollY; scrolls[section] = 0; }
+      st.section = section; st.kid = kidId || null; st.pushed = true; closeAny();
       U.navPush({ kind: 'parent', section, kid: st.kid });
       render();
     }
@@ -188,7 +245,7 @@
         const i = subInfo(p);
         if (p.status === 'pending') out.push(['info', 'المدرب بيحدد مجموعة ' + firstName(p), 'هيظهر لك موعد الحصص ومدة الاشتراك أول ما يخلص.', null]);
         else if (i.expired && !p.upcoming) out.push(['bad', 'اشتراك ' + firstName(p) + ' خلص', 'انتهى ' + U.fmt(i.s.end_date) + '. جدّد علشان ' + firstName(p) + ' يكمّل التدريب.', ['تفاصيل الاشتراك', 'subscription']]);
-        else if (i.soon) out.push(['warn', 'اشتراك ' + firstName(p) + ' يخلص بعد ' + (i.left === 0 ? 'النهارده' : i.left + ' يوم'), 'باقي ' + i.remain + ' حصة. جدّد بدري علشان ما يفوتش تمرين.', ['تفاصيل الاشتراك', 'subscription']]);
+        else if (i.soon) out.push(['warn', 'اشتراك ' + firstName(p) + ' يخلص ' + (i.left === 0 ? 'النهارده' : 'بعد ' + daysText(i.left)), (i.remain ? 'باقي ' + sessionsText(i.remain) + '. ' : '') + 'جدّد بدري علشان ما يفوتش تمرين.', ['تفاصيل الاشتراك', 'subscription']]);
         if (p.status === 'active' && p.freeze && !i.expired) out.push(['info', p.freeze.start_date <= today() ? 'اشتراك ' + firstName(p) + ' متجمّد لحد ' + U.fmt(p.freeze.end_date) : 'اشتراك ' + firstName(p) + ' هيتجمّد من ' + U.fmt(p.freeze.start_date) + ' لحد ' + U.fmt(p.freeze.end_date),
           'التدريب بيرجع بعد التجميد، والحصص اللي فاتت اتضافت لآخر الاشتراك. النهاية الجديدة ' + U.fmt(i.s.end_date) + '.', ['تفاصيل الاشتراك', 'subscription']]);
         if (p.status === 'active') {
@@ -246,7 +303,7 @@
     function excuseModal(sid, pid) {
       const p = kidOf(pid), a = (st.d.absences || []).find(x => x.session_id === sid && x.player_id === pid);
       if (!p || !a || viewing) return;
-      const m = U.modal('<h3>عذر غياب ' + esc(firstName(p)) + '</h3><p class="muted">حصة ' + esc(longDate(a.session.date)) + ' · ' + U.t12(a.session.start_time) + '. العذر بيوصل للمدرب، ولو قبله الغياب يتسجّل «بعذر».</p>' +
+      const m = modal('<h3>عذر غياب ' + esc(firstName(p)) + '</h3><p class="muted">حصة ' + esc(longDate(a.session.date)) + ' · ' + U.t12(a.session.start_time) + '. العذر بيوصل للمدرب، ولو قبله الغياب يتسجّل «بعذر».</p>' +
         '<div class="pp-reasons">' + ['كان تعبان', 'سفر', 'ظرف عائلي', 'امتحانات'].map(x => '<button type="button" data-reason="' + x + '">' + x + '</button>').join('') + '</div>' +
         '<div class="field"><label for="pp-excuse">العذر</label><textarea id="pp-excuse" maxlength="300" rows="3" placeholder="اكتب العذر باختصار">' + esc(a.excuse || '') + '</textarea></div><p class="form-error" role="alert"></p>' +
         '<div class="actions"><button class="btn btn-gold btn-block" type="button" data-send>إرسال العذر للمدرب</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
@@ -259,7 +316,7 @@
         const r = await sb.rpc('parent_absence_excuse', { p_session: sid, p_player: pid, p_text: text });
         U.busy(this, false);
         if (r.error) { console.error(r.error); err.textContent = /not absent/.test(r.error.message) ? 'المدرب عدّل الحضور، الغياب ده مبقاش موجود.' : U.friendly(r.error); return; }
-        a.excuse = text; a.parent_seen_at = new Date().toISOString();
+        a.excuse = text; a.parent_seen_at = new Date().toISOString(); kidHtml = {};
         U.closeModal(); U.toast('العذر وصل للمدرب ✓'); render();
       });
     }
@@ -327,7 +384,7 @@
     function setShop(on) { try { if (on) localStorage.setItem(shopKey, String(Date.now())); else localStorage.removeItem(shopKey); } catch (e) { /* التخزين مقفول */ } }
     const STEPS = [['pending', 'وصل الطلب'], ['review', 'مراجعة الدعم'], ['confirmed', 'تم التأكيد'], ['delivered', 'استلمه في الملعب']];
     function tracker(state) {
-      const at = { pending: 1, rejected: 1, confirmed: 2, delivered: 3 }[state];
+      const at = { pending: 1, rejected: 1, confirmed: 2, delivered: 4 }[state];
       return '<ol class="pp-track' + (state === 'rejected' ? ' bad' : '') + '">' + STEPS.map(([, label], i) =>
         '<li class="' + (i < at ? 'done' : i === at ? (state === 'rejected' ? 'stop' : 'now') : '') + '"><i>' + (i < at ? '✓' : state === 'rejected' && i === at ? '!' : i + 1) + '</i><span>' + (state === 'rejected' && i === at ? 'محتاج تعديل' : label) + '</span></li>').join('') + '</ol>';
     }
@@ -365,7 +422,7 @@
     }
     // «لسه»: تنبيه قبل التحويل للمتجر
     function shopModal() {
-      const m = U.modal('<div class="pp-modal-ic">🛍️</div><h3>قبل ما تروح المتجر</h3><p class="muted">3 خطوات بسيطة علشان الزي يوصل لابنك:</p>' +
+      const m = modal('<div class="pp-modal-ic">🛍️</div><h3>قبل ما تروح المتجر</h3><p class="muted">3 خطوات بسيطة علشان الزي يوصل لابنك:</p>' +
         '<ol class="pp-steps"><li><b>اشتري الزي</b><span>اختار المقاس المناسب وكمّل الدفع في متجر سلة.</span></li><li><b>احتفظ برقم الطلب</b><span>بيوصلك في رسالة SMS من سلة، وموجود في «طلباتي».</span></li><li class="must"><b>ارجع هنا ضروري</b><span>اكتب رقم الطلب والمقاس علشان الدعم الفني يأكده والمدرب يسلّمه.</span></li></ol>' +
         '<div class="actions"><a class="btn btn-gold btn-block" href="' + esc(UNIFORM_URL) + '" target="_blank" rel="noopener" data-pp-shop-go>تمام، افتح المتجر ←</a><button class="btn btn-ghost btn-block" type="button" data-close>بعدين</button></div>');
       m.querySelector('[data-pp-shop-go]').addEventListener('click', () => { setShop(true); setTimeout(() => { U.closeModal(); render(); }, 300); });
@@ -374,7 +431,7 @@
       const kidsNames = st.d.kids.map(p => p.full_name).join(' و');
       const phone = profile.phone || profile.username || '';
       const text = 'السلام عليكم،\nأنا ' + (profile.full_name || '') + ' ولي أمر ' + kidsNames + ' في أكاديمية عزم، وجوالي ' + phone + '.\nاشتريت الزي الرياضي من متجر سلة لكن مش لاقي رقم الطلب. ممكن تساعدوني؟';
-      U.modal('<div class="pp-modal-ic">🔎</div><h3>فين ألاقي رقم الطلب؟</h3><p class="muted">رقم طلب سلة أرقام بس (زي 123456789)، وتلاقيه في واحد من دول:</p>' +
+      modal('<div class="pp-modal-ic">🔎</div><h3>فين ألاقي رقم الطلب؟</h3><p class="muted">رقم طلب سلة أرقام بس (زي 123456789)، وتلاقيه في واحد من دول:</p>' +
         '<ul class="pp-where"><li><b>رسالة SMS</b><span>من سلة بعد الدفع مباشرة، فيها «رقم الطلب».</span></li><li><b>البريد الإلكتروني</b><span>رسالة تأكيد الطلب من متجر سرج.</span></li><li><b>المتجر ← حسابي ← طلباتي</b><span>ادخل المتجر بنفس الجوال اللي اشتريت بيه.</span></li></ul>' +
         '<div class="actions"><a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="https://wa.me/' + esc(SUPPORT_WA) + '?text=' + encodeURIComponent(text) + '">ما لقيتوش؟ كلّم الدعم الفني واتساب</a><button class="btn btn-ghost btn-block" type="button" data-close>تمام</button></div>');
     }
@@ -446,7 +503,7 @@
           const r = await sb.rpc('uniform_submit', { p_order: w.order, p_items: items });
           if (r.error || r.data !== 'ok') { U.busy(b, false); err(r.error ? U.friendly(r.error) : (UNI_MSG[r.data] || 'تعذّر الإرسال.')); return; }
           setShop(false); w.step = 4; draw();
-          st.d = null; render();
+          refresh();
         }
       });
       draw();
@@ -464,7 +521,7 @@
         U.busy(this, true, 'جاري الحفظ…');
         const r = await sb.rpc('uniform_update', { p_id: u.id, p_order: order, p_size: size });
         if (r.error || r.data !== 'ok') { U.busy(this, false); e.textContent = r.error ? U.friendly(r.error) : (UNI_MSG[r.data] || 'تعذّر الحفظ.'); return; }
-        U.closeModal(); U.toast('اتبعت الطلب للمراجعة'); st.d = null; render();
+        U.closeModal(); U.toast('اتبعت الطلب للمراجعة'); refresh();
       });
     }
     const UNI_MSG = {
@@ -482,14 +539,16 @@
       if (!st.kid || !kids.some(p => p.id === st.kid)) st.kid = kids[0].id;
       return '<h2 class="page-title">الحضور والتقارير</h2>' +
         (kids.length > 1 ? '<div class="chips pp-kid-tabs" role="tablist">' + kids.map(p => '<button type="button" role="tab" aria-selected="' + (p.id === st.kid) + '" data-pp-kidtab="' + p.id + '"' + (p.id === st.kid ? ' class="on"' : '') + '>' + esc(firstName(p)) + (newReport(p) ? ' •' : '') + '</button>').join('') + '</div>' : '') +
-        '<div class="pp-kid-detail"><div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div></div>';
+        '<div class="pp-kid-detail">' + kidLoading() + '</div>';
     }
+    const kidLoading = () => A.isApp() ? A.skeleton : '<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>';
     async function loadKid() {
       const box = shell.querySelector('.pp-kid-detail'); if (!box) return;
       const id = st.kid;
-      markSeen(id).then(() => { const nav = shell.querySelector('[data-pp-section="progress"] .count.bad'); if (nav && !unseenAbsences().length) nav.remove(); else if (nav) nav.textContent = unseenAbsences().length; });
+      if (kidHtml[id]) box.innerHTML = kidHtml[id];
+      markSeen(id).then(() => { if (A.isApp()) { if (st.section === 'progress') appChrome(); return; } const nav = shell.querySelector('[data-pp-section="progress"] .count.bad'); if (nav && !unseenAbsences().length) nav.remove(); else if (nav) nav.textContent = unseenAbsences().length; });
       try {
-        const html = await U.kidSections(id, !viewing);
+        const html = kidHtml[id] || (kidHtml[id] = await U.kidSections(id, !viewing));
         if (st.kid === id && box.isConnected) { box.innerHTML = html; shell.querySelectorAll('[data-pp-kidtab]').forEach(b => { if (b.dataset.ppKidtab === id) b.textContent = b.textContent.replace(' •', ''); }); }
       } catch (e) { console.error(e); box.innerHTML = '<p class="form-error">تعذّر تحميل الحضور والتقارير.</p>'; }
     }
@@ -510,8 +569,16 @@
         (viewing || staffKids ? '' : '<button class="btn btn-gold btn-block" type="button" data-pwa-install data-pwa-install-link>ثبّت التطبيق على جوالك</button>') +
         (viewing ? '' : '<button class="btn btn-ghost btn-block" type="button" data-logout>تسجيل الخروج</button>') + '</section>';
     }
-    function bindAccount() {
-      const f = shell.querySelector('#pp-pass'); if (!f) return;
+    function passModal() {
+      if (viewing) return;
+      const m = modal('<h3>تغيير كلمة المرور</h3><p class="muted">8 أحرف على الأقل، فيها حرف ورقم.</p><form id="pp-pass" class="pa-form" autocomplete="off">' +
+        '<div class="field"><label for="pp-p1">كلمة المرور الجديدة</label><input id="pp-p1" type="password" dir="ltr" autocomplete="new-password"></div>' +
+        '<div class="field"><label for="pp-p2">أكّد كلمة المرور</label><input id="pp-p2" type="password" dir="ltr" autocomplete="new-password"></div>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block">حفظ كلمة المرور</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div></form>');
+      bindAccount(m);
+    }
+    function bindAccount(host = shell) {
+      const f = host.querySelector('#pp-pass'); if (!f) return;
       f.addEventListener('submit', async e => {
         e.preventDefault();
         const a = f.querySelector('#pp-p1').value, b = f.querySelector('#pp-p2').value, err = f.querySelector('.form-error'), btn = f.querySelector('button');
@@ -522,32 +589,70 @@
         const r = await sb.auth.updateUser({ password: a });
         U.busy(btn, false);
         if (r.error) { err.textContent = U.friendly(r.error); return; }
-        f.reset(); U.toast('اتغيّرت كلمة المرور ✓');
+        f.reset(); if (host !== shell) U.closeModal(); U.toast('اتغيّرت كلمة المرور ✓');
       });
+    }
+
+    /* ---------- النوافذ السفلية في التطبيق: تتقفل بالسحب لو ما فيهاش كتابة ---------- */
+    function modal(html) {
+      const m = U.modal(html), box = m.querySelector('.modal-box');
+      if (A.isApp() && !box.querySelector('input, textarea, .pp-wizard')) {
+        box.insertAdjacentHTML('afterbegin', '<i class="pa-grip" aria-hidden="true"></i>');
+        box.close = U.closeModal;
+        A.sheet({ dialog: box, blocked: () => box.scrollTop > 0, handle: '.modal-box' });
+      }
+      return m;
+    }
+    function noticeModal(id) {
+      const n = st.d.notices.find(q => q.id === id); if (!n) return;
+      const m = modal('<h3>' + esc(n.title) + '</h3><p class="pa-body">' + esc(n.body) + '</p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-ok>تمام، شفته</button></div>');
+      m.querySelector('[data-ok]').addEventListener('click', async function () { U.busy(this, true, 'لحظة…'); await noticeSeen(id); U.closeModal(); render(); });
+    }
+    function absenceModal(sid, pid) {
+      const p = kidOf(pid), a = (st.d.absences || []).find(q => q.session_id === sid && q.player_id === pid); if (!p || !a) return;
+      const m = modal('<h3>' + esc(firstName(p)) + ' غاب عن حصة ' + esc(whenAgo(a.session.date)) + '</h3><p class="pa-body">' + esc(longDate(a.session.date)) + ' · ' + U.t12(a.session.start_time) + (p.groups ? ' · مجموعة ' + esc(p.groups.name) : '') + '. لو كان عنده عذر ابعته للمدرب، ولو قبله الغياب يتسجّل «بعذر».</p>' +
+        '<div class="actions"><button class="btn btn-gold btn-block" type="button" data-why>كان عنده عذر</button><button class="btn btn-ghost btn-block" type="button" data-ok>تمام، شفته</button></div>');
+      m.querySelector('[data-why]').addEventListener('click', () => excuseModal(sid, pid));
+      m.querySelector('[data-ok]').addEventListener('click', async function () { U.busy(this, true, 'لحظة…'); await markSeen(pid); U.closeModal(); render(); });
+    }
+    async function noticeSeen(id) {
+      const r = await sb.rpc('parent_notice_seen', { p_id: id });
+      if (r.error) console.error(r.error);
+      st.d.notices = st.d.notices.filter(n => n.id !== id);
     }
 
     /* ---------- الأحداث ---------- */
     shell.addEventListener('click', e => {
-      const t = e.target.closest('[data-pp-section], [data-pp-go], [data-pp-refresh], [data-pp-uni], [data-pp-kidtab], [data-pp-excuse], [data-pp-seen], [data-pp-notice]');
+      const t = e.target.closest('[data-pp-section], [data-pp-go], [data-pp-refresh], [data-pp-uni], [data-pp-kidtab], [data-pp-excuse], [data-pp-seen], [data-pp-notice], [data-pa-back], [data-pa-day], [data-pa-notice], [data-pa-absence], [data-pa-pass]');
       if (!t) return;
+      if (t.dataset.paBack) { if (st.pushed) history.back(); else go(t.dataset.paBack); return; }
+      if ('paDay' in t.dataset) {
+        const strip = shell.querySelector('.pa-days'), x = strip && strip.scrollLeft;
+        st.day = st.day === t.dataset.paDay ? null : t.dataset.paDay || null; render();
+        if (strip) shell.querySelector('.pa-days').scrollLeft = x;
+        return;
+      }
+      if (t.dataset.paNotice) { noticeModal(Number(t.dataset.paNotice)); return; }
+      if (t.dataset.paAbsence) { absenceModal(...t.dataset.paAbsence.split('|')); return; }
+      if (t.hasAttribute('data-pa-pass')) { passModal(); return; }
       if (t.dataset.ppSection) { e.preventDefault(); go(t.dataset.ppSection); return; }
       if (t.dataset.ppGo) {
         if (t.dataset.ppGo === 'uniform-enter') { go('uniform'); enterModal(); return; }
         go(t.dataset.ppGo, t.dataset.ppKid); return;
       }
-      if (t.hasAttribute('data-pp-refresh')) { st.d = null; render(); return; }
+      if (t.hasAttribute('data-pp-refresh')) { refresh(); return; }
       if (t.dataset.ppExcuse) { const [sid, pid] = t.dataset.ppExcuse.split('|'); excuseModal(sid, pid); return; }
       if (t.dataset.ppNotice) {
         const id = Number(t.dataset.ppNotice);
         U.busy(t, true, '…');
-        sb.rpc('parent_notice_seen', { p_id: id }).then(r => { if (r.error) console.error(r.error); st.d.notices = st.d.notices.filter(n => n.id !== id); render(); });
+        noticeSeen(id).then(render);
         return;
       }
       if (t.dataset.ppSeen) { U.busy(t, true, '…'); markSeen(t.dataset.ppSeen).then(render); return; }
       if (t.dataset.ppKidtab) {
         st.kid = t.dataset.ppKidtab; U.navPush({ kind: 'parent', section: 'progress', kid: st.kid });
         shell.querySelectorAll('[data-pp-kidtab]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-        shell.querySelector('.pp-kid-detail').innerHTML = '<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>';
+        shell.querySelector('.pp-kid-detail').innerHTML = kidLoading();
         loadKid(); return;
       }
       const a = t.dataset.ppUni;
@@ -559,9 +664,12 @@
       else if (a === 'cancel-shop') { setShop(false); render(); }
     });
     // لما يرجع من تبويب المتجر نعرض له خطوة رقم الطلب على طول
-    const onBack = () => { if (!shell.isConnected) { document.removeEventListener('visibilitychange', onBack); return; } if (document.visibilityState === 'visible' && shopPending() && st.d && !document.querySelector('#modal-root .modal')) render(); };
+    const onBack = () => { if (!shell.isConnected) { document.removeEventListener('visibilitychange', onBack); return; } if (document.visibilityState === 'visible' && shopPending() && st.d && !document.querySelector('#modal-root .modal')) render();
+      // التطبيق ممكن يفضل مفتوح أيام: لما يرجع له بعد 5 دقايق نجيب الجديد من غير ما نفضّي الشاشة
+      if (A.isApp() && document.visibilityState === 'visible' && st.d && Date.now() - st.at > 5 * 60e3 && !document.querySelector('#modal-root .modal')) { st.at = Date.now(); refresh(); } };
     document.addEventListener('visibilitychange', onBack);
 
+    live = { id: profile.id, viewing: !!viewing, shell, show };
     return render();
   }
 

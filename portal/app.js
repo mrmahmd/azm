@@ -231,9 +231,14 @@
   var reg = { order: null, phone: null, items: null, reason: null };
   function regTitle() { return session ? (reg.reason ? 'أعد إرسال طلبك' : 'كمّل طلب التسجيل') : 'إنشاء حساب ولي أمر'; }
   function regFoot() { return session ? logoutLink() : '<p class="auth-help">عندك حساب؟ <a href="#login">سجّل دخولك</a></p>'; }
+  // شريط الخطوات والرجوع في التطبيق
+  function regStep(n) {
+    var back = n === 2 ? '<button type="button" data-reg-step="order" aria-label="رجوع">' : session ? '' : '<a href="#login" aria-label="رجوع للدخول">';
+    return '<div class="pa-reg">' + (back ? back + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' + (n === 2 ? '</button>' : '</a>') : '') + '<span>الخطوة ' + n + ' من 2</span><i class="on"></i><i' + (n === 2 ? ' class="on"' : '') + '></i></div>';
+  }
   function waAsk(text) { return WA + '?text=' + encodeURIComponent(text); }
   function viewOrderStep() {
-    return card(head(null, '', regTitle(), 'اكتب رقم الطلب اللي وصلك في رسالة الأكاديمية' + (session ? '.' : '، ورقم جوالك.')) +
+    return card(regStep(1) + head(null, '', regTitle(), 'اكتب رقم الطلب اللي وصلك في رسالة الأكاديمية' + (session ? '.' : '، ورقم جوالك.')) +
       (reg.reason ? '<div class="reject-box"><span>سبب رفض الطلب السابق</span><p>' + esc(reg.reason) + '</p></div>' : '') +
       '<form id="order-form" class="form-grid" novalidate><div class="field"><label for="o-order">رقم الطلب</label><span class="paste-row"><input id="o-order" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="مثال: 302561636 أو AZM-1001" value="' + esc(reg.order || '') + '"><button type="button" class="btn btn-ghost btn-sm" data-paste-order>لصق</button></span><span class="hint">رقم طلب سلة، أو رقم الإيصال اللي أداه لك المدرب.</span></div>' +
       (session ? '' : '<div class="field"><label for="o-phone">رقم الجوال <span class="req">يكون اسم المستخدم</span></label><input id="o-phone" type="tel" dir="ltr" autocomplete="tel" placeholder="05XXXXXXXX" value="' + esc(reg.phone || '') + '"><span class="hint">نفس الجوال اللي اديته للمدرب.</span></div>') +
@@ -248,7 +253,7 @@
   }
   function viewDetails() {
     var n = reg.items.length;
-    return card(head(null, '', regTitle(), session ? 'باقي بيانات الأبناء.' : 'بعد الإرسال تراجع الأكاديمية طلبك وتفعّل حسابك.') +
+    return card(regStep(2) + head(null, '', regTitle(), session ? 'باقي بيانات الأبناء.' : 'بعد الإرسال تراجع الأكاديمية طلبك وتفعّل حسابك.') +
       '<form id="details-form" class="form-grid" novalidate>' +
       '<div class="cred"><div><span>رقم الطلب</span><b class="num">' + esc(reg.order) + ' ✓</b></div><div><span>رقم الجوال (اسم المستخدم)</span><b class="num">' + esc(reg.phone) + '</b></div></div>' +
       (session ? '' : '<p class="form-section">بياناتك</p>' +
@@ -383,7 +388,7 @@
         }).join('') + '</details>' : '')
       : '<p class="muted">المدرب بيكتب التقرير آخر كل شهر، وهيظهر هنا أول ما ينشره.</p>') + '</section>';
     var news = data.news.filter(function (n) { return !n.group_id || n.group_id === p.group_id; });
-    var nw = '<section class="kid-sec"><h3>إعلانات الأكاديمية</h3>' + (news.length ? '<ul class="news">' + news.slice(0, 8).map(function (n) {
+    var nw = '<section class="kid-sec kid-news"><h3>إعلانات الأكاديمية</h3>' + (news.length ? '<ul class="news">' + news.slice(0, 8).map(function (n) {
       return '<li><b>' + esc(n.title) + '</b><p class="news-body">' + esc(n.body) + '</p><span>' + fmt(n.created_at.slice(0, 10)) + (n.group_id ? ' · لمجموعة ' + esc(g ? g.name : '') : ' · لكل الأكاديمية') + '</span></li>';
     }).join('') + '</ul>' : '<p class="muted">مفيش إعلانات دلوقتي.</p>') + '</section>';
     return '<div class="pp-kid-secs">' + att + rep + nw + '</div>';
@@ -492,7 +497,17 @@
   document.addEventListener('click', function (e) { if (e.target.closest('[data-viewas-exit]')) { e.preventDefault(); exitViewAs(); } });
 
   /* ---------- التنقل ---------- */
-  function show(html) { $('app').innerHTML = html; window.scrollTo(0, 0); }
+  function show(html) { $('app').innerHTML = html; window.scrollTo(0, 0); if (MODE === 'parent') passEyes(); }
+  // زر إظهار كلمة المرور في تطبيق المشتركين (يظهر على الجوال بس)
+  function passEyes() {
+    document.querySelectorAll('#app input[type="password"]').forEach(function (input) {
+      var box = document.createElement('span'), eye = document.createElement('button');
+      box.className = 'pa-pass'; input.parentNode.insertBefore(box, input); box.appendChild(input); box.appendChild(eye);
+      eye.type = 'button'; eye.className = 'pa-eye'; eye.setAttribute('aria-label', 'إظهار كلمة المرور'); eye.setAttribute('aria-pressed', 'false');
+      eye.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg>';
+      eye.addEventListener('click', function () { var on = input.type === 'password'; input.type = on ? 'text' : 'password'; eye.setAttribute('aria-pressed', String(on)); input.focus(); });
+    });
+  }
   function loadingView() { show('<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>'); }
 
   // يقرر الشاشة المناسبة للمستخدم المسجّل دخوله. لو فيه تحميل جاري نرجّع نفسه بدل ما نكرره
@@ -728,13 +743,17 @@
   /* ---------- النوافذ المنبثقة ---------- */
   function modal(html) {
     var root = $('modal-root');
+    if (watcher) { watcher.destroy(); watcher = null; }
     root.innerHTML = '<div class="modal" role="dialog" aria-modal="true"><div class="modal-box">' + html + '</div></div>';
     var m = root.firstChild;
     m.addEventListener('click', function (e) { if (e.target === m || e.target.closest('[data-close]')) closeModal(); });
     var f = m.querySelector('select, input, textarea, button'); if (f) f.focus();
+    // زر الرجوع في أندرويد يقفل النافذة الأول، زي أي تطبيق
+    if (window.CloseWatcher) { watcher = new window.CloseWatcher(); watcher.onclose = function () { watcher = null; closeModal(); }; }
     return m;
   }
-  function closeModal() { $('modal-root').innerHTML = ''; }
+  var watcher = null;
+  function closeModal() { if (watcher) { var w = watcher; watcher = null; w.destroy(); } $('modal-root').innerHTML = ''; }
   function waLink(phone, text) { return 'https://wa.me/966' + String(phone || '').replace(/^0/, '') + '?text=' + encodeURIComponent(text); }
   function waModal(title, intro, phone, msg) {
     modal('<h3>' + esc(title) + '</h3><p class="muted">' + esc(intro) + '</p><div class="wa-preview">' + esc(msg) + '</div>' +
