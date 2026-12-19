@@ -279,7 +279,7 @@
     return card(head('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', 'var(--yellow)', 'طلبك قيد المراجعة', 'وصل طلبك للأكاديمية، ويتفعّل حسابك أول ما تراجع البيانات.') +
       '<ol class="steps"><li class="done">أرسلت الطلب</li><li class="now">مراجعة الأكاديمية</li><li>تفعيل الحساب</li></ol>' +
       '<div class="cred"><div><span>' + (validPhone(profile.username) ? 'رقم الجوال (اسم المستخدم)' : 'اسم المستخدم') + '</span><b class="num">' + esc(profile.username) + '</b></div>' + (kids ? '<div><span>الأبناء</span><b class="plain">' + esc(kids) + '</b></div>' : '') + pay + '</div>' +
-      '<a class="btn btn-wa btn-block" style="margin-top:16px" href="' + WA + '" target="_blank" rel="noopener">تأخر الرد؟ تواصل معنا</a>' + logoutLink());
+      '<a class="btn btn-wa btn-block" style="margin-top:16px" href="' + WA + '" target="_blank" rel="noopener">تأخر الرد؟ تواصل معنا</a>' + logoutLink() + '<ntf-card></ntf-card>');
   }
   function viewActivate() {
     return card(head('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>', 'var(--gold)', 'تفعيل حساب الطاقم', 'اكتب رمز التفعيل اللي وصلك. الرمز يُستخدم مرة وحدة.') +
@@ -526,6 +526,33 @@
       });
     });
   }
+  /* ---------- تنبيهات الجوال (notify.js) ---------- */
+  function startNotify() {
+    if (window.AZM_NOTIFY && session && profile && !viewing) window.AZM_NOTIFY.start({ sb: sb, profile: profile, go: goTo });
+  }
+  // الشاشة اللي يفتحها التنبيه. false = مفيش شاشة مناسبة فيتفتح صندوق الرسائل
+  var PARENT_GO = ['home', 'alerts', 'schedule', 'subscription', 'uniform', 'progress'];
+  function goTo(to, kid) {
+    if (!profile || profile.status !== 'active') return profile ? undefined : false;
+    if (viewing) { profile = viewing.support; viewing = null; viewBar(); }
+    closeModal();
+    if (profile.role === 'parent') {
+      if (PARENT_GO.indexOf(to) < 0) return false;
+      navPush({ kind: 'parent', section: to, kid: kid }); openParent(to, kid); return;
+    }
+    if (profile.role === 'coach') {
+      if (['home', 'alerts', 'attendance', 'reports', 'uniforms', 'players', 'new'].indexOf(to) >= 0) { navPush({ kind: 'coach', section: to }); openCoach(to); return; }
+      // تنبيه يخص ابن المدرب
+      if (PARENT_GO.indexOf(to) >= 0 && window.AZM_PARENT) { navPush({ kind: 'parent', section: to, kid: kid }); openParent(to, kid); return; }
+      return false;
+    }
+    if (profile.role === 'support') {
+      if (['registration', 'uniforms', 'problems', 'parents'].indexOf(to) < 0) return false;
+      navPush({ kind: 'support', area: to }); openSupport(to); return;
+    }
+    if (profile.role === 'super_admin' && ['finance', 'reports', 'players', 'uniforms'].indexOf(to) >= 0) { var st = { kind: 'super', tab: to }; navPush(st); applyState(st); return; }
+    return false;
+  }
   function doRoute() {
     if (viewing) { viewing = null; viewBar(); }
     loadingView();
@@ -535,9 +562,9 @@
       // بعد تحديث الصفحة نرجع لنفس الشاشة اللي كان فيها، علشان زر الرجوع يفضل مظبوط
       var saved = firstRoute && history.state && history.state.azm;
       firstRoute = false;
-      if (saved && saved.kind !== 'home') { restoreState(saved); return; }
+      if (saved && saved.kind !== 'home') { restoreState(saved); startNotify(); return; }
       navBase();
-      return routeProfile();
+      return Promise.resolve(routeProfile()).then(startNotify);
     }).catch(function (e) { console.error(e); show(card(head(null, '', 'تعذّر تحميل حسابك', friendly(e)) + '<button class="btn btn-gold btn-block" data-retry>حاول مرة ثانية</button>' + logoutLink())); });
   }
 
@@ -931,7 +958,7 @@
     if (viewing) { exitViewAs(); return; }
     // الشاشة المحفوظة تخص الحساب اللي خرج، فما ترجعش لحد تاني يدخل من نفس الجهاز
     try { history.replaceState(null, ''); } catch (x) { /* المتصفح رفض */ }
-    sb.auth.signOut().then(function () { session = null; profile = null; location.hash = 'login'; render(); });
+    Promise.resolve(window.AZM_NOTIFY && window.AZM_NOTIFY.stop()).then(function () { return sb.auth.signOut(); }).then(function () { session = null; profile = null; location.hash = 'login'; render(); });
   });
   window.addEventListener('hashchange', render);
 

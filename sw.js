@@ -82,3 +82,38 @@ self.addEventListener('fetch', event => {
   }
   if (url.origin === self.location.origin ? /\.(?:js|css|png|webp)$/.test(url.pathname) && url.pathname !== '/sw.js' : CDN.includes(url.hostname)) event.respondWith(asset(event, url));
 });
+
+/* ---------- التنبيهات: توصل والتطبيق مقفول ----------
+   المحتوى ييجي مشفّر من خدمة عزم، والضغط يفتح الشاشة المقصودة. */
+const ICON = '/assets/app/' + (SCOPE === '/staff/' ? 'staff' : 'portal') + '-192.png';
+function target(data) {
+  const q = new URLSearchParams();
+  for (const key of ['go', 'kid', 'n']) if (data[key]) q.set(key, data[key]);
+  return SCOPE + (q.size ? '?' + q : '');
+}
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data.json(); } catch (e) { /* تنبيه من غير محتوى: نعرض الافتراضي */ }
+  event.waitUntil((async () => {
+    await self.registration.showNotification(data.title || 'أكاديمية عزم', {
+      body: data.body || 'فيه جديد في حسابك. اضغط لفتح التطبيق.', icon: ICON, badge: '/assets/app/badge-96.png',
+      tag: data.n || 'azm', dir: 'rtl', lang: 'ar', vibrate: [80, 40, 80], data
+    });
+    if (navigator.setAppBadge) await navigator.setAppBadge().catch(() => {});
+    for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage({ azm: 'push' });
+  })());
+});
+self.addEventListener('notificationclick', event => {
+  const data = event.notification.data || {};
+  event.notification.close();
+  event.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window' })).find(c => new URL(c.url).pathname.startsWith(SCOPE));
+    if (!open) return self.clients.openWindow(target(data));
+    await open.focus();
+    open.postMessage({ azm: 'go', go: data.go, kid: data.kid, n: data.n });
+  })());
+});
+// المتصفح جدّد عنوان الجهاز: التطبيق يسجّل العنوان الجديد أول ما يتفتح
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(list => list.forEach(c => c.postMessage({ azm: 'push' }))));
+});

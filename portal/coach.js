@@ -275,7 +275,8 @@
 
     /* ---------- الهيكل ---------- */
     function shell(body) {
-      const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length : 0;
+      const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length + (window.AZM_NOTIFY?.unread() || 0) : 0;
+      if (st.section === 'home' && d) body = '<ntf-card></ntf-card>' + body;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
       const shown = SECTIONS.filter(([key]) => key !== 'manage' || d?.canManage);
       const count = key => key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : key === 'reports' && d && E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due).length : 0;
@@ -294,7 +295,7 @@
           items: APP_TABS.map(([key, label]) => [key, label, icon(shown.find(s => s[0] === key)[2]), count(key)]).concat([['more', 'المزيد', UI.icons.more, count('new') + count('uniforms')]]) });
         if (here === 'more') body = UI.more({ name: profile.full_name, role: (U.ROLE_NAMES[profile.role] || '') + ' · ' + profile.username, attr: 'data-coach-section',
           items: rest.map(([key, label, path]) => [key, name(key, label), icon(path), count(key)]),
-          extra: (d?.myKids?.length ? UI.moreRow('data-my-kids', 'أبنائي', icon(KIDS_ICON)) : '') + (isSupport ? UI.moreRow('data-support-home', 'لوحة الدعم الفني', UI.icons.back) : '') });
+          extra: (window.AZM_NOTIFY ? UI.moreRow('data-ntf-open="center"', 'إرسال تنبيه', window.AZM_NOTIFY.SEND) : '') + (d?.myKids?.length ? UI.moreRow('data-my-kids', 'أبنائي', icon(KIDS_ICON)) : '') + (isSupport ? UI.moreRow('data-support-home', 'لوحة الدعم الفني', UI.icons.back) : '') });
       }
       return '<div class="shell coach-shell app-shell" data-view="' + st.section + '">' + appBar + '<aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة المدرب</span></div></div><nav aria-label="أقسام لوحة المدرب">' + nav + '</nav></aside>' +
         '<main class="main"><div class="topbar"><div class="who"><img src="' + U.LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name || '') + '<span class="role-badge">' + esc(U.ROLE_NAMES[profile.role] || '') + '</span></h1><p class="num">' + esc(profile.username) + '</p></div></div>' +
@@ -334,8 +335,13 @@
           : '<p class="empty">لا توجد حصص اليوم.</p>') + '</section>' + reportBanner(d) +
         '<section class="c-block"><h3>أهم التنبيهات</h3>' + alertList(list, 3) + '</section>';
     }
+    // إرسال تنبيه لجوالات المشتركين (للمسؤول عن اللاعبين) وإعدادات تنبيهاته هو
+    function ntfBar() {
+      const N = window.AZM_NOTIFY; if (!N) return '';
+      return '<ntf-card></ntf-card><div class="ntf-bar"><button type="button" class="btn btn-gold" data-ntf-open="center">' + N.SEND + 'إرسال تنبيه</button><button type="button" class="btn btn-ghost" data-ntf-open="settings">إعدادات تنبيهاتي</button></div>';
+    }
     function viewAlerts(d) {
-      return '<h2 class="page-title">التنبيهات</h2><p class="muted app-intro" style="margin-bottom:14px">كل ما ينبغي إنجازه، وبجانب كل تنبيه زر المعالجة.</p>' + alertList(alerts(d));
+      return '<h2 class="page-title">التنبيهات</h2>' + ntfBar() + '<ntf-inbox title="رسائل ليك"></ntf-inbox><p class="muted app-intro" style="margin-block:14px">كل ما ينبغي إنجازه، وبجانب كل تنبيه زر المعالجة.</p>' + alertList(alerts(d));
     }
     function viewNew(d) {
       const filters = [['all', 'الكل'], ['available', 'بانتظار التسجيل'], ['pending', 'بانتظار التفعيل'], ['group', 'ناقص المجموعة'], ['live', 'ساري']];

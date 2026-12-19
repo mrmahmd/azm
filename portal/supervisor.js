@@ -109,15 +109,17 @@
     const appTabs = ['overview', 'finance', 'players', 'subscriptions', 'reports', 'uniforms'].filter(key => granted.includes(key)).slice(0, 4);
     const appRest = granted.filter(key => !appTabs.includes(key));
     const appName = key => key === 'overview' ? 'الرئيسية' : tabs[key];
-    root.innerHTML = '<div class="shell supervisor-shell app-shell">' + (UI ? UI.bar({ title: '', back: 'data-super-tab="more"', refresh: 'data-super-refresh' }) : '') + '<aside class="side"><div class="side-head">' +
+    const N = window.AZM_NOTIFY;
+    root.innerHTML = '<div class="shell supervisor-shell app-shell">' + (UI ? UI.bar({ title: '', back: 'data-super-tab="more"', refresh: 'data-super-refresh', extra: N ? '<button type="button" class="app-bell" data-ntf-open="inbox" aria-label="التنبيهات">' + N.BELL + '<ntf-count></ntf-count></button>' : '' }) : '') + '<aside class="side"><div class="side-head">' +
       '<img src="../assets/azm-logo.webp" alt=""><div><b>أكاديمية عزم</b><span>لوحة المشرف العام</span></div></div>' +
       '<nav aria-label="أقسام المشرف العام">' + granted.map(key => '<a href="#super-' + key + '" data-super-tab="' +
         key + '">' + tabs[key] + '</a>').join('') + '</nav></aside><main class="main"><div class="topbar">' +
       '<div class="who"><img src="../assets/azm-logo.webp" alt=""><div><h1>' + escape(profile.full_name) + '</h1>' +
       '<p class="muted">المشرف العام</p></div></div><div class="super-tools">' + (can('finance') ? '' : '<span class="super-mode">اطلاع فقط</span>') +
+      '<button class="btn btn-ghost btn-sm" type="button" data-ntf-open="inbox">التنبيهات<ntf-count></ntf-count></button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-super-refresh>تحديث</button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' +
-      '<p class="super-note" role="status" data-super-fin-update hidden></p>' +
+      '<p class="super-note" role="status" data-super-fin-update hidden></p><ntf-card></ntf-card>' +
       '<div class="super-content"></div></main>' + (UI ? UI.tabs({ attr: 'data-super-tab', current: '', items: appTabs.map(key => [key, appName(key), appIcons[key]]).concat([['more', 'المزيد', UI.icons.more]]) }) : '') +
       '<dialog class="super-dialog" aria-labelledby="super-detail-title"></dialog></div>';
 
@@ -197,7 +199,7 @@
       state.sequence++; state.tab = 'more'; state.dataset = state.output = null; financeUpdate.hidden = true;
       for (const link of shell.querySelectorAll('.side [data-super-tab]')) { link.classList.remove('on'); link.removeAttribute('aria-current'); }
       appPlace('more');
-      content.innerHTML = UI.more({ name: profile.full_name, role: 'المشرف العام', attr: 'data-super-tab', items: appRest.map(key => [key, tabs[key], appIcons[key]]) });
+      content.innerHTML = UI.more({ name: profile.full_name, role: 'المشرف العام', attr: 'data-super-tab', items: appRest.map(key => [key, tabs[key], appIcons[key]]), extra: N ? UI.moreRow('data-ntf-open="settings"', 'إعدادات التنبيهات', N.BELL) : '' });
       window.scrollTo(0, 0);
     }
     async function load(tab = state.tab) {

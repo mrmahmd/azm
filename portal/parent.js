@@ -179,7 +179,7 @@
       shell.innerHTML = '<aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة ولي الأمر</span></div></div><nav aria-label="أقسام لوحة ولي الأمر">' + navHtml() + '</nav>' +
         '<div class="pp-side-foot"><a class="btn btn-wa btn-sm btn-block" href="https://wa.me/' + esc(C.academyWhatsapp || '') + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a></div></aside>' +
         '<main class="main pp-main"><div class="topbar"><div class="who"><img src="' + U.LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name || '') + (staffKids ? '' : '<span class="role-badge">ولي الأمر</span>') + '</h1><p class="num">' + esc(profile.username || '') + '</p></div></div>' +
-        '<div class="prow-actions">' + (staffKids ? '<button class="btn btn-gold btn-sm" type="button" data-back-coach aria-label="رجوع للوحة المدرب">رجوع</button>' : '') + '<button class="btn btn-ghost btn-sm" type="button" data-pp-refresh>تحديث</button>' + (viewing || staffKids ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button>') + '</div></div>' +
+        '<div class="prow-actions">' + (staffKids ? '<button class="btn btn-gold btn-sm" type="button" data-back-coach aria-label="رجوع للوحة المدرب">رجوع</button>' : '') + (viewing ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-ntf-open="inbox">التنبيهات<ntf-count></ntf-count></button>') + '<button class="btn btn-ghost btn-sm" type="button" data-pp-refresh>تحديث</button>' + (viewing || staffKids ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button>') + '</div></div>' +
         '<div class="pp-body" aria-live="polite">' + body + '</div></main>';
     }
     /* ---------- شكل التطبيق على الجوال ----------
@@ -212,6 +212,8 @@
     const media = window.matchMedia('(max-width: 850px)');
     const onMedia = () => { if (shell.isConnected) render(); else media.removeEventListener('change', onMedia); };
     media.addEventListener('change', onMedia);
+    const onNotify = () => { if (!shell.isConnected) { window.removeEventListener('azm-ntf', onNotify); return; } if (A.isApp() && st.d && painted) appChrome(); };
+    window.addEventListener('azm-ntf', onNotify);
 
     async function render() {
       if (A.isApp()) return renderApp();
@@ -280,7 +282,7 @@
               '<div class="prow-actions"><button type="button" class="btn btn-ghost btn-sm" data-pp-go="progress" data-pp-kid="' + p.id + '">الحضور والتقارير</button><button type="button" class="btn btn-ghost btn-sm" data-pp-go="subscription">الاشتراك</button></div>') + '</article>';
       }).join('');
       const latest = st.d.news[0];
-      return '<section class="pp-hero"><div><p class="muted">' + greet + '</p><h2>' + esc(first || 'أهلًا') + ' 👋</h2><p class="muted">' + longDate(today()) + ' ' + new Date().getFullYear() + '</p></div>' +
+      return (viewing ? '' : '<ntf-card></ntf-card>') + '<section class="pp-hero"><div><p class="muted">' + greet + '</p><h2>' + esc(first || 'أهلًا') + ' 👋</h2><p class="muted">' + longDate(today()) + ' ' + new Date().getFullYear() + '</p></div>' +
         (next ? '<div class="pp-next"><span>الحصة الجاية</span><b>' + esc(whenText(next.date)) + '</b><em>' + U.t12(next.slot.start_time) + ' · ' + esc(firstName(next.kid)) + '</em><a href="' + U.MAP_URL + '" target="_blank" rel="noopener">' + esc(U.VENUE) + ' · الخرائط ←</a></div>' : '') + '</section>' +
         (al.length || unseenAbsences().length || (st.d.notices || []).length ? '<section class="pp-sec"><h3 class="pp-h">محتاج انتباهك</h3><div class="pp-alerts">' + noticeCards() + absenceCards() + alertCards(al) + '</div></section>' : '') +
         '<section class="pp-sec"><h3 class="pp-h">أبنائي</h3><div class="pp-kids">' + cards + '</div></section>' +

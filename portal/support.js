@@ -174,11 +174,12 @@
     const current = { area: 'overview', search: '', profileField: 'full_name', page: 0, version: 0, rows: [], names: {}, total: 0, pending: false,
       q: '', filter: '', preset: '', shown: 40, view: null };
     const counts = {};
+    const bell = cls => '<button type="button" class="' + cls + '" data-ntf-open="inbox" aria-label="التنبيهات">' + (window.AZM_NOTIFY?.BELL || '') + '<ntf-count></ntf-count></button>';
     root.innerHTML = '<div class="support-shell"><header class="sup-appbar"><button type="button" data-area="more" data-sup-back hidden aria-label="رجوع">' + icons.back + '</button><h1></h1>' +
-      '<button type="button" data-support-refresh aria-label="تحديث">' + icons.refresh + '</button></header><header class="support-head"><div class="support-brand">' +
+      bell('app-bell') + '<button type="button" data-support-refresh aria-label="تحديث">' + icons.refresh + '</button></header><header class="support-head"><div class="support-brand">' +
       '<img src="../assets/azm-logo.webp" alt=""><div><p>أكاديمية عزم</p><h1>لوحة الدعم الفني</h1></div></div>' +
       '<div class="support-identity"><span><b>' + escapeHtml(profile.full_name) + '</b><small dir="ltr">' + escapeHtml(profile.username) +
-      '</small></span><button type="button" class="btn btn-ghost btn-sm" data-logout>خروج</button></div></header>' +
+      '</small></span><button type="button" class="btn btn-gold btn-sm" data-ntf-open="center">إرسال تنبيه</button><button type="button" class="btn btn-ghost btn-sm" data-ntf-open="inbox">التنبيهات<ntf-count></ntf-count></button><button type="button" class="btn btn-ghost btn-sm" data-logout>خروج</button></div></header>' +
       '<div class="support-layout"><aside class="support-sidebar"><nav aria-label="أقسام الدعم الفني">' +
       mainNav.map(([area, label]) => '<button type="button" data-area="' + area + '" data-nav="' + area + '">' + label + '</button>').join('') +
       '</nav></aside><main class="support-main" id="support-content"></main></div>' +
@@ -219,6 +220,7 @@
     function moreView(body) {
       const item = area => '<button type="button" data-area="' + area + '">' + icons[area] + '<span>' + mainNav.find(([key]) => key === area)[1] + '</span><em>' + (counts[area] || '') + '</em>' + icons.chev + '</button>';
       body.innerHTML = '<div class="more-me"><span class="avatar">' + escapeHtml((profile.full_name || '؟').charAt(0)) + '</span><div><b>' + escapeHtml(profile.full_name) + '</b><span>الدعم الفني · <bdi dir="ltr">' + escapeHtml(profile.username) + '</bdi></span></div></div>' +
+        '<div class="more-list"><button type="button" data-ntf-open="center">' + (window.AZM_NOTIFY?.SEND || '') + '<span>إرسال تنبيه</span>' + icons.chev + '</button><button type="button" data-ntf-open="settings">' + (window.AZM_NOTIFY?.BELL || '') + '<span>إعدادات تنبيهاتي</span>' + icons.chev + '</button></div>' +
         '<div class="more-list">' + moreNav.map(item).join('') + '</div>' +
         '<div class="more-list"><button type="button" data-pwa-install data-pwa-install-link>' + icons.install + '<span>تثبيت التطبيق على الجوال</span></button>' +
         '<button type="button" class="danger" data-logout>' + icons.logout + '<span>تسجيل الخروج</span></button></div>';
@@ -286,7 +288,7 @@
       setProblemCount(list.length, pending);
       const stat = (go, label, value, tone) => '<button class="support-stat' + (tone ? ' tone-' + tone : '') + '" type="button" data-go="' + go + '"><span>' + label + '</span><b>' + value + '</b></button>';
       const urgent = list.filter(it => it.level === 'high').length;
-      body.innerHTML = (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
+      body.innerHTML = '<ntf-card></ntf-card>' + (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
         '<h3 class="sup-h">يحتاج إلى إجراء</h3><div class="support-stats sup-todo">' +
         stat('registration:pending', 'طلبات بانتظار التفعيل', n(0), n(0) ? 'warn' : '') +
         stat('registration:waiting', 'طلبات لم يسجّل بها وليّ الأمر', n(1), n(1) ? 'info' : '') +
@@ -299,7 +301,7 @@
         (list.length ? issuesHtml(list, 5) : '<p class="support-empty">لا توجد مشكلات حاليًا 👌</p>') + '</div>' +
         absencesHtml(absent) +
         '<div class="support-quick"><h3>إجراءات سريعة</h3><div class="support-actions">' +
-        button('مراجعة طلبات التسجيل', 'data-support-requests', 'btn-gold') + button('إصدار رمز تفعيل', 'data-create-invite') +
+        button('مراجعة طلبات التسجيل', 'data-support-requests', 'btn-gold') + button('إصدار رمز تفعيل', 'data-create-invite') + button('إرسال تنبيه', 'data-ntf-open="center"') +
         button('إضافة مشترك (لوحة المدرب)', 'data-open-coach="new"') + '</div></div>';
     }
 
