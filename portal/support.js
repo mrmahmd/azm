@@ -410,12 +410,14 @@
           'players!players_parent_id_fkey(id, full_name, status, group_id, subscriptions(start_date, end_date))').eq('role', 'parent').order('created_at', { ascending: false }).limit(2000),
         sb.from('groups').select('id, name'),
         // اللاعبون اللي أضافهم الكابتن مباشرة (بدون حساب ولي أمر): نجمعهم حسب جوال ولي الأمر في كارت واحد
-        sb.from('players').select('id, full_name, status, group_id, guardian_name, guardian_phone, created_at, subscriptions(start_date, end_date)').is('parent_id', null).order('created_at', { ascending: false })
+        sb.from('players').select('id, full_name, status, group_id, guardian_name, guardian_phone, created_at, parent:profiles!players_parent_id_fkey(role), subscriptions(start_date, end_date)').not('guardian_phone', 'is', null).order('created_at', { ascending: false })
       ]);
       if (res.error) throw res.error;
       const groupName = new Map((groups.data || []).map(g => [g.id, g.name]));
       const guardians = new Map();
       for (const k of direct.data || []) {
+        // ابن الكابتن المربوط بحسابه يفضل ظاهر هنا، وحسابات أولياء الأمور لها كروتها
+        if (k.parent && k.parent.role === 'parent') continue;
         const key = k.guardian_phone || k.id;
         if (!guardians.has(key)) guardians.set(key, { id: 'direct:' + key, direct: true, full_name: k.guardian_name, username: k.guardian_phone || '', phone: k.guardian_phone,
           status: 'direct', created_at: k.created_at, players: [] });

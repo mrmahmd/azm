@@ -28,7 +28,7 @@
     confirmed: ['مؤكد · جاهز للاستلام', 'st-ok'], delivered: ['تم الاستلام', 'st-ok']
   };
 
-  function open({ sb, profile, root, ui, section, kid, viewing }) {
+  function open({ sb, profile, root, ui, section, kid, viewing, staffKids }) {
     const U = ui, esc = U.esc, C = window.AZM_CONFIG || {};
     const UNIFORM_URL = C.uniformUrl || 'https://salla.sa/sorog/الزي-الرياضي-أكاديمية-عزم/p281073959';
     const SUPPORT_WA = C.supportWhatsapp || '966552019074';
@@ -162,8 +162,8 @@
     function frame(body) {
       shell.innerHTML = '<aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة ولي الأمر</span></div></div><nav aria-label="أقسام لوحة ولي الأمر">' + navHtml() + '</nav>' +
         '<div class="pp-side-foot"><a class="btn btn-wa btn-sm btn-block" href="https://wa.me/' + esc(C.academyWhatsapp || '') + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a></div></aside>' +
-        '<main class="main pp-main"><div class="topbar"><div class="who"><img src="' + U.LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name || '') + '<span class="role-badge">ولي الأمر</span></h1><p class="num">' + esc(profile.username || '') + '</p></div></div>' +
-        '<div class="prow-actions"><button class="btn btn-ghost btn-sm" type="button" data-pp-refresh>تحديث</button>' + (viewing ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button>') + '</div></div>' +
+        '<main class="main pp-main"><div class="topbar"><div class="who"><img src="' + U.LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name || '') + (staffKids ? '' : '<span class="role-badge">ولي الأمر</span>') + '</h1><p class="num">' + esc(profile.username || '') + '</p></div></div>' +
+        '<div class="prow-actions">' + (staffKids ? '<button class="btn btn-gold btn-sm" type="button" data-back-coach aria-label="رجوع للوحة المدرب">رجوع</button>' : '') + '<button class="btn btn-ghost btn-sm" type="button" data-pp-refresh>تحديث</button>' + (viewing || staffKids ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button>') + '</div></div>' +
         '<div class="pp-body" aria-live="polite">' + body + '</div></main>';
     }
     async function render() {

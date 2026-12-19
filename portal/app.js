@@ -411,8 +411,10 @@
   }
   // لوحة ولي الأمر الكاملة في parent.js
   function openParent(section, kid) {
-    return window.AZM_PARENT.open({ sb: sb, profile: profile, root: $('app'), ui: UI, section: section, kid: kid, viewing: !!viewing });
+    return window.AZM_PARENT.open({ sb: sb, profile: profile, root: $('app'), ui: UI, section: section, kid: kid, viewing: !!viewing, staffKids: profile.role !== 'parent' });
   }
+  // المدرب اللي ابنه في الأكاديمية: نفس لوحة ولي الأمر من حسابه، ويرجع منها للوحة المدرب
+  function openMyKids() { navPush({ kind: 'parent', section: 'home', kid: null }); return openParent('home'); }
 
   /* ---------- الدعم الفني: فتح لوحة أي مستخدم ----------
      الدعم يفضل داخل بحسابه، والمنصة تعرض لوحة الشخص زي ما هو شايفها.
@@ -462,7 +464,7 @@
     if (st.kind === 'staff' && profile.role === 'support') return st.view === 'new' ? openCoach('alerts') : loadCoachRequests();
     if (st.kind === 'super' && profile.role === 'super_admin' && window.AZM_SUPERVISOR) return window.AZM_SUPERVISOR.open({ sb: sb, profile: profile, root: $('app'), tab: st.tab });
     if (st.kind === 'support' && profile.role === 'support') return openSupport(st.area);
-    if (st.kind === 'parent' && profile.role === 'parent' && profile.status === 'active') return openParent(st.section, st.kid);
+    if (st.kind === 'parent' && (profile.role === 'parent' || (profile.role === 'coach' && window.AZM_PARENT)) && profile.status === 'active') return openParent(st.section, st.kid);
     if (st.kind === 'kid' && profile.role === 'parent' && profile.status === 'active' && st.id) return openParent('progress', st.id);
     return routeProfile();
   }
@@ -486,6 +488,7 @@
       '<div class="cred"><div><span>رقم الجوال (اسم المستخدم)</span><b class="num">' + esc(profile.username) + '</b></div></div>' +
       (validPhone(profile.phone || profile.username) ? '<a class="btn btn-wa btn-block" style="margin-top:14px" target="_blank" rel="noopener" href="' + esc(waLink(profile.phone || profile.username, 'أهلًا ' + (profile.full_name || '') + '،\nمعك الدعم الفني لأكاديمية عزم. باقي خطوة وحدة: ادخل حسابك برقم جوالك وكمّل طلب تسجيل ابنك: https://' + PORTAL_URL)) + '">واتساب: كمّل تسجيلك</a>' : ''));
   }
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-back-coach]')) { e.preventDefault(); navPush({ kind: 'coach', section: 'home' }); openCoach('home'); } });
   document.addEventListener('click', function (e) { if (e.target.closest('[data-viewas-exit]')) { e.preventDefault(); exitViewAs(); } });
 
   /* ---------- التنقل ---------- */
@@ -937,7 +940,7 @@
   var UI = {
     esc: esc, toast: toast, busy: busy, friendly: friendly, modal: modal, closeModal: closeModal, waModal: waModal, waLink: waLink,
     iso: iso, fmt: fmt, ageOf: ageOf, slotsText: slotsText, t12: t12, validPhone: validPhone, normPhone: normPhone, toDigits: toDigits,
-    navPush: function (st) { navPush(st); }, durationLabel: durationLabel, kidSections: kidSections, LOGO: LOGO, ROLE_NAMES: ROLE_NAMES, PORTAL_URL: PORTAL_URL, VENUE: VENUE, MAP_URL: MAP_URL
+    openMyKids: openMyKids, navPush: function (st) { navPush(st); }, durationLabel: durationLabel, kidSections: kidSections, LOGO: LOGO, ROLE_NAMES: ROLE_NAMES, PORTAL_URL: PORTAL_URL, VENUE: VENUE, MAP_URL: MAP_URL
   };
 
   sb.auth.getSession().then(function (r) { session = r.data.session; render(); });
