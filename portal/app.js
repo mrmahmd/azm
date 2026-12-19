@@ -431,6 +431,7 @@
      فالرجوع يرجّع للشاشة اللي قبلها بدل ما يخرج من الموقع. */
   function navPush(state, as) {
     state.as = as !== undefined ? as : (viewing ? profile.id : null);
+    if (!viewing && window.AZM_ACTIVITY) window.AZM_ACTIVITY.screen(state);
     var cur = history.state && history.state.azm;
     if (cur && JSON.stringify(cur) === JSON.stringify(state)) return;
     try { history.pushState({ azm: state }, ''); } catch (e) { /* المتصفح رفض حفظ الخطوة */ }
@@ -528,6 +529,7 @@
   }
   /* ---------- تنبيهات الجوال (notify.js) ---------- */
   function startNotify() {
+    if (window.AZM_ACTIVITY && session && profile && !viewing) window.AZM_ACTIVITY.start({ sb: sb, id: profile.id });
     if (window.AZM_NOTIFY && session && profile && !viewing) window.AZM_NOTIFY.start({ sb: sb, profile: profile, go: goTo });
   }
   // الشاشة اللي يفتحها التنبيه. false = مفيش شاشة مناسبة فيتفتح صندوق الرسائل
@@ -958,6 +960,7 @@
     if (viewing) { exitViewAs(); return; }
     // الشاشة المحفوظة تخص الحساب اللي خرج، فما ترجعش لحد تاني يدخل من نفس الجهاز
     try { history.replaceState(null, ''); } catch (x) { /* المتصفح رفض */ }
+    if (window.AZM_ACTIVITY) window.AZM_ACTIVITY.stop();
     Promise.resolve(window.AZM_NOTIFY && window.AZM_NOTIFY.stop()).then(function () { return sb.auth.signOut(); }).then(function () { session = null; profile = null; location.hash = 'login'; render(); });
   });
   window.addEventListener('hashchange', render);

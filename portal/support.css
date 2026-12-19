@@ -202,3 +202,30 @@
 .sup-absence b { font-size: 14px; }
 .sup-absence span { font-size: 12.5px; color: var(--text-soft); }
 .sup-absence small { font-size: 12px; color: var(--blue); }
+
+/* ---------- آخر النشاطات ---------- */
+.act-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; max-width: 420px; margin-bottom: 14px; padding: 4px; border-radius: 14px; background: var(--ink-3); }
+.act-seg button { min-height: 42px; border: 0; border-radius: 11px; background: none; color: var(--text-soft); font: 700 .95rem/1.5 var(--font); cursor: pointer; }
+.act-seg button[aria-pressed="true"] { background: var(--ink); color: var(--gold); }
+.act-seg button:focus-visible, .act-name:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.act-bar input[hidden] { display: none; }
+.act-people .avatar { position: relative; }
+.act-people .avatar.on::after { content: ''; position: absolute; inset-block-end: -1px; inset-inline-end: -1px; width: 13px; height: 13px; border-radius: 50%; background: var(--green); border: 2px solid var(--ink-2); }
+.support-shell .act-on { color: var(--green); font-weight: 700; }
+.support-shell .act-never { color: var(--yellow); }
+.act-day { margin: 18px 0 4px; font-size: .9rem; color: var(--text-soft); }
+.act-list { list-style: none; margin: 0; padding: 0; }
+.act { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.act:first-child { border-top: 0; }
+.act::before { content: ''; flex: none; width: 10px; height: 10px; margin-top: 9px; border-radius: 50%; background: var(--text-soft); opacity: .5; }
+.act.is-staff::before { background: var(--gold); opacity: 1; }
+.act.is-parent::before { background: var(--blue); opacity: 1; }
+.act > div { flex: 1; min-width: 0; }
+.act-name { padding: 0; border: 0; background: none; color: var(--text); font: 700 .95rem/1.7 var(--font); text-align: start; cursor: pointer; }
+.act small, .act div > span { color: var(--text-soft); font-size: .8rem; line-height: 1.7; }
+.act p { margin: 0; font-size: .92rem; line-height: 1.8; overflow-wrap: anywhere; }
+.act time { flex: none; margin-top: 3px; color: var(--text-soft); font-size: .8rem; line-height: 1.8; white-space: nowrap; }
+.act-me { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); line-height: 1.8; }
+.act-me p { margin: 0; }
+.act-me .sup-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.act-open { margin-top: 16px; }

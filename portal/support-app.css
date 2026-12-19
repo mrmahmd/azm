@@ -176,4 +176,12 @@
   .support-sub .side, .support-sub .topbar, .support-sub .page-title { display: none; }
   .support-sub .main { padding: 14px 16px calc(24px + env(safe-area-inset-bottom)); }
   .support-sub .req .btn { min-height: 44px; }
+
+  /* آخر النشاطات */
+  .act-seg { max-width: none; }
+  .act-seg button { min-height: 46px; }
+  .act-name { min-height: 28px; }
+  .sup-rows.act-people .sup-row .sup-tags { order: 3; grid-column: 2 / -1; justify-content: flex-start; margin-top: 4px; }
+  .sup-rows.act-people .sup-row .sup-tags:empty { display: none; }
+  .sup-rows.act-people .sup-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
