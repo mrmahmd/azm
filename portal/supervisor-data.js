@@ -77,9 +77,10 @@
         if (period) query = query.gte('session.date', period.start).lte('session.date', period.through);
         return playerId ? query.eq('player_id', playerId) : query;
       });
-    const reports = (period, playerId) => all('monthly_reports',
-      'id,player_id,month,status,published_at', ['month', 'id'], query => {
-        if (period) query = query.gte('month', period.start).lte('month', period.through);
+    const reports = (period, playerId) => all('player_evaluations',
+      'id,player_id,kind,band,month,scores,status,published_at', ['month', 'id'], query => {
+        // من غير بداية: التقييم المبدئي القديم هو اللي بيحدد الشهري المطلوب
+        if (period) query = query.lte('month', period.through);
         return playerId ? query.eq('player_id', playerId) : query;
       });
     async function settings(keys) {
@@ -109,8 +110,7 @@
       return one('players', 'id,member_no,full_name,birth_date,group_id,parent_id,status,health_notes', id);
     }
     function report(id) {
-      return one('monthly_reports',
-        'id,player_id,month,status,published_at,ball,pass,shot,fitness,discipline,strength,to_improve,next_goal', id);
+      return one('player_evaluations', window.AZM_EVAL.FIELDS, id);
     }
     function playerPayments(id, through) {
       return all('payments', 'id,subscription_id,amount,salla_order_no,subscription:subscriptions!inner(player_id)', ['id'],

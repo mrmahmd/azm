@@ -8,21 +8,21 @@
   const METHOD = { salla: 'سلة', cash: 'نقدًا', card: 'بطاقة' };
   const UI = window.AZM_APP_UI;
   // أقسام الشريط السفلي على الجوال، والباقي في «المزيد»
-  const APP_TABS = [['home', 'الرئيسية'], ['attendance', 'الحضور'], ['players', 'المشتركون'], ['alerts', 'التنبيهات']];
+  const APP_TABS = [['home', 'الرئيسية'], ['attendance', 'الحضور'], ['reports', 'التقييم'], ['players', 'المشتركون']];
   const SECTIONS = [
     ['home', 'الرئيسية', '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
     ['alerts', 'التنبيهات', '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'],
     ['new', 'المشتركون الجدد', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M18 8v6M15 11h6"/>'],
     ['players', 'المشتركون', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.6.1 4.6 1.8 5.3 4.5"/>'],
     ['attendance', 'الحضور', '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8.5 14.5l2.5 2.5 4.5-5"/>'],
-    ['reports', 'التقارير الشهرية', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
+    ['reports', 'التقييمات', '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>'],
     ['news', 'الإعلانات', '<path d="M3 11v3a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
     ['uniforms', 'الزي', '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>'],
     ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'],
     ['manage', 'إدارة اللاعبين', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5 1.4 0 2.7.4 3.8 1.1"/><circle cx="18" cy="17" r="2.5"/><path d="M18 12.5v2M18 19.5v2M13.5 17h2M20.5 17h2"/>']
   ];
   const KIDS_ICON = '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><circle cx="12" cy="12" r="2.3"/><path d="M8 18c.6-2 2-3 4-3s3.4 1 4 3"/>';
-  const SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
+  const E = window.AZM_EVAL;
   const ATT = { present: ['حاضر', 'ok'], absent: ['غائب', 'bad'], excused: ['بعذر', 'warn'] };
   const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -111,7 +111,7 @@
         sb.from('players').select(PLAYER_FIELDS + ', guardian_name, guardian_phone').neq('status', 'archived').order('full_name')
           .then(r => r.error ? sb.from('players').select(PLAYER_FIELDS).neq('status', 'archived').order('full_name') : r),
         sb.from('sessions').select('id, group_id, date, start_time, end_time, is_cancelled, attendance(player_id, status, excuse, excuse_at)').gte('date', since).order('date', { ascending: false }),
-        sb.from('monthly_reports').select('*').gte('month', shiftMonth(since, -3)),
+        sb.from('player_evaluations').select(E ? E.FIELDS + ', updated_at' : 'id'),
         sb.from('announcements').select('id, title, body, group_id, created_by, created_at').order('created_at', { ascending: false }).limit(60),
         sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, confirmed_at, delivered_at, source, pay_method, note, player:players(full_name, group_id), parent:profiles!uniform_orders_parent_id_fkey(full_name, username, phone)')
           .in('status', ['confirmed', 'delivered']).order('confirmed_at', { ascending: false }),
@@ -128,7 +128,8 @@
       const manage = canManage ? await sb.rpc('manage_players') : null;
       if (manage && manage.error) console.error(manage.error);
       if (uniforms.error) console.error(uniforms.error);
-      for (const r of [groups, orders, players, sessions, reports, news]) if (r.error) throw r.error;
+      if (reports.error) console.error(reports.error);
+      for (const r of [groups, orders, players, sessions, news]) if (r.error) throw r.error;
       const t = today();
       // اللاعب المباشر: بيانات وليّ الأمر من سجل اللاعب نفسه، فكل الشاشات (الواتساب، البحث) تشتغل زي الباقي
       // ابن الكابتن المربوط بحسابه: التواصل بيفضل على الجوال المسجّل في سجل اللاعب
@@ -166,7 +167,7 @@
         // تسجيل المشتركين الجدد: الدعم الفني، والمدربين اللي في إعداد registrar_coaches (شادي). لو الإعداد مش موجود، كل المدربين
         canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, kidNames, items,
         canViewExpenses: Array.isArray(expenseSet.data?.value) && expenseSet.data.value.includes(profile.id),
-        sessions: mySessions, reports: reports.data, news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data,
+        sessions: mySessions, evals: reports.error ? [] : reports.data, evalsOff: Boolean(reports.error), news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data,
         canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [],
         uniformPrice: Number(priceSet && !priceSet.error && priceSet.data ? priceSet.data.value : 99) || 99 };
     }
@@ -264,6 +265,10 @@
         add('mid', p.full_name + ' غاب آخر حصتين', 'غاب ' + dayName(last2[1].date) + ' و' + dayName(last2[0].date) + '. ' + (canSend() ? 'تواصل مع وليّ الأمر للاطمئنان عليه.' : 'الدعم الفني يتابع مع وليّ الأمر.'),
           [wa(phone, msg) ? { label: 'واتساب', href: wa(phone, msg) } : null]);
       }
+      const due = E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due) : [];
+      if (due.length) add('mid', due.length === 1 ? due[0].full_name + ' يحتاج إلى تقييم مبدئي' : due.length + ' لاعبين يحتاجون إلى تقييم مبدئي',
+        (due.length > 1 ? due.slice(0, 4).map(p => p.full_name.split(' ').slice(0, 2).join(' ')).join('، ') + (due.length > 4 ? '، وغيرهم' : '') + '. ' : '') + 'التقييم يُكتب بعد أول حصتين أو ثلاث.',
+        [{ label: 'اكتب التقييم', run: () => { if (due.length === 1) { openEval('initial|' + due[0].id); return; } st.evalTab = 'initial'; go('reports'); }, primary: true }]);
       const order = { high: 0, mid: 1, low: 2 };
       return list.sort((a, b) => order[a.level] - order[b.level]);
     }
@@ -273,7 +278,7 @@
       const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length : 0;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
       const shown = SECTIONS.filter(([key]) => key !== 'manage' || d?.canManage);
-      const count = key => key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : 0;
+      const count = key => key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : key === 'reports' && d && E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due).length : 0;
       const name = (key, label) => key === 'payments' && d?.canViewExpenses ? 'المالية' : label;
       const here = st.section === 'expenses' || st.section === 'custody' ? 'payments' : st.section;
       const nav = shown.map(([key, label, path]) => {
@@ -282,9 +287,10 @@
       }).join('') + (d?.myKids?.length ? '<a href="#" data-my-kids>' + icon(KIDS_ICON) + '<span>أبنائي</span></a>' : '') + (isSupport ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '');
       let appBar = '', appTabs = '';
       if (UI) {
-        const rest = shown.filter(([key]) => !APP_TABS.some(t => t[0] === key)), inTabs = APP_TABS.some(t => t[0] === here), cur = shown.find(([key]) => key === here);
-        appBar = UI.bar({ title: cur ? name(cur[0], cur[1]) : 'المزيد', back: inTabs || here === 'more' ? '' : 'data-coach-section="more"', refresh: 'data-coach-refresh' });
-        appTabs = UI.tabs({ attr: 'data-coach-section', current: inTabs ? here : 'more',
+        const rest = shown.filter(([key]) => key !== 'alerts' && !APP_TABS.some(t => t[0] === key)), inTabs = APP_TABS.some(t => t[0] === here), cur = shown.find(([key]) => key === here);
+        appBar = UI.bar({ title: cur ? name(cur[0], cur[1]) : 'المزيد', back: inTabs || here === 'more' ? '' : 'data-coach-section="' + (here === 'alerts' ? 'home' : 'more') + '"', refresh: 'data-coach-refresh',
+          extra: here === 'alerts' ? '' : '<button type="button" class="app-bell" data-coach-section="alerts" aria-label="التنبيهات' + (nAlerts ? '، ' + nAlerts : '') + '">' + icon(shown.find(s => s[0] === 'alerts')[2]) + (nAlerts ? '<em>' + nAlerts + '</em>' : '') + '</button>' });
+        appTabs = UI.tabs({ attr: 'data-coach-section', current: inTabs ? here : here === 'alerts' ? 'home' : 'more',
           items: APP_TABS.map(([key, label]) => [key, label, icon(shown.find(s => s[0] === key)[2]), count(key)]).concat([['more', 'المزيد', UI.icons.more, count('new') + count('uniforms')]]) });
         if (here === 'more') body = UI.more({ name: profile.full_name, role: (U.ROLE_NAMES[profile.role] || '') + ' · ' + profile.username, attr: 'data-coach-section',
           items: rest.map(([key, label, path]) => [key, name(key, label), icon(path), count(key)]),
@@ -373,6 +379,7 @@
             '<p class="muted">' + (p.last ? 'الاشتراك ' + U.fmt(p.last.start_date) + ' ← ' + U.fmt(p.last.end_date) + (p.left != null && p.left >= 0 ? ' · باقي ' + p.left + ' يوم' : '') : 'لا يوجد اشتراك بعد') +
             (p.freeze ? ' · مجمَّد حتى ' + U.fmt(p.freeze.end_date) : '') + ' · ولي الأمر ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(phone || '') + '</span></p>' +
             '<div class="prow-actions">' + (p.status === 'active' && p.group_id ? '<button type="button" class="btn btn-gold btn-sm" data-coach-renew="' + p.id + '">تجديد</button>' : '') +
+            (E && p.status === 'active' && d.myPlayers.includes(p) ? '<button type="button" class="btn btn-ghost btn-sm" data-coach-eval="auto|' + p.id + '">التقييم</button>' : '') +
             waBtn(p.id) + '</div></article>';
         }).join('') + '</div>' : '<p class="empty">لا يوجد مشتركون بهذه التصفية.</p>');
     }
@@ -951,7 +958,7 @@
       U.toast('قُبل العذر، وأصبح الغياب «بعذر»'); if (st.att) st.att.marks = null; reload(true);
     }
 
-    /* ---------- التقارير الشهرية ---------- */
+    /* ---------- التقييمات: المبدئي والشهري ---------- */
     function monthAtt(d, pid, month) {
       const end = shiftMonth(month, 1), c = { present: 0, absent: 0, excused: 0, total: 0 };
       for (const s of d.sessions) {
@@ -962,85 +969,172 @@
       return c;
     }
     function attLine(c) { return c.total ? 'حضر ' + c.present + ' من ' + c.total + ' حصة' + (c.excused ? ' (بعذر ' + c.excused + ')' : '') : 'لا يوجد حضور مسجَّل'; }
-    function reportOf(d, pid, month) { return d.reports.find(r => r.player_id === pid && r.month === month); }
+    const subsIn = (p, from, to) => (p.subscriptions || []).some(s => s.start_date <= to && s.end_date >= from);
+    const running = p => subsIn(p, today(), today());
+    // لاعبو المدرب، ومعهم باقي لاعبي الأكاديمية عند مدير اللاعبين (شادي)
+    function evalPlayers(d) {
+      const own = new Set(d.myPlayers.map(p => p.id));
+      return d.myPlayers.concat((d.manage || []).filter(p => p.status === 'active' && p.group_id && !own.has(p.id)).map(p => Object.assign({}, p, { other: true })));
+    }
+    const evalPlayer = (d, id) => evalPlayers(d).find(p => p.id === id);
+    function evalState(d, p) {
+      const list = d.evals.filter(e => e.player_id === p.id), band = E.bandFor(U.ageOf(p.birth_date));
+      const initial = list.find(e => e.kind === 'initial' && e.band === band) || null;
+      // حضور مجموعات المدربين التانيين مش ظاهر هنا، فنعتمد على مرور أسبوع من بداية الاشتراك
+      const attended = p.other ? null : d.sessions.filter(s => !s.is_cancelled && (s.attendance || []).some(r => r.player_id === p.id && r.status === 'present')).length;
+      const since = (p.subscriptions || []).map(s => s.start_date).sort()[0];
+      const ready = attended != null ? attended >= 2 : Boolean(since) && since <= U.iso(new Date(Date.now() - 7 * 864e5));
+      const done = Boolean(initial && initial.status === 'published');
+      return { list, band, initial, attended, done, due: Boolean(band) && running(p) && !done && ready };
+    }
+    const monthlyOf = (x, month) => x.list.find(e => e.kind === 'monthly' && e.month === month) || null;
+    // الشهري مطلوب من الشهر اللي بعد المبدئي
+    function monthlyMissing(d, p, month) {
+      const x = evalState(d, p), m = monthlyOf(x, month);
+      return x.done && x.initial.month < month && subsIn(p, month, shiftMonth(month, 1)) && !(m && m.status === 'published');
+    }
     function reportBanner(d) {
       const t = today(), m = monthStart(t);
-      if (+t.slice(8) < 25) return '';
-      const missing = d.myPlayers.filter(p => (reportOf(d, p.id, m) || {}).status !== 'published').length;
+      if (!E || +t.slice(8) < 25) return '';
+      const missing = d.myPlayers.filter(p => monthlyMissing(d, p, m)).length;
       if (!missing) return '';
-      return '<div class="c-banner"><b>باقي ' + missing + (missing === 1 ? ' تقرير' : ' تقارير') + ' لشهر ' + monthName(m) + '</b><span>قارب الشهر على الانتهاء، اكتب تقارير اللاعبين وانشرها لأولياء الأمور.</span>' +
-        (st.section !== 'reports' ? '<button type="button" class="btn btn-gold btn-sm" data-coach-section="reports">اكتب التقارير</button>' : '') + '</div>';
+      return '<div class="c-banner"><b>باقي ' + missing + (missing === 1 ? ' تقييم' : ' تقييمات') + ' لشهر ' + monthName(m) + '</b><span>قارب الشهر على الانتهاء، اكتب التقييم الشهري وانشره لأولياء الأمور.</span>' +
+        (st.section !== 'reports' ? '<button type="button" class="btn btn-gold btn-sm" data-coach-evaltab="monthly">اكتب التقييمات</button>' : '') + '</div>';
     }
     function viewReports(d) {
-      if (!st.month) st.month = monthStart(today());
-      const m = st.month, cur = monthStart(today());
-      const months = [shiftMonth(cur, -2), shiftMonth(cur, -1), cur];
-      const rows = d.myPlayers.map(p => ({ p, r: reportOf(d, p.id, m), att: monthAtt(d, p.id, m) }));
-      const pub = rows.filter(x => x.r && x.r.status === 'published').length;
-      return '<h2 class="page-title">التقارير الشهرية</h2>' + (m === cur ? reportBanner(d) : '') +
-        '<div class="chips" style="margin-bottom:12px">' + months.map(x => '<button type="button" data-coach-month="' + x + '"' + (x === m ? ' class="on"' : '') + '>' + monthName(x) + '</button>').join('') + '</div>' +
-        '<p class="muted" style="margin-bottom:12px">نُشر ' + pub + ' من ' + rows.length + '. يرى وليّ الأمر التقرير المنشور فقط، ولا يرى المسودة أحد غيرك.</p>' +
-        (rows.length ? '<div class="c-list">' + rows.map(({ p, r, att }) => {
-          const [l, k] = !r ? ['لم يُكتب بعد', 'off'] : r.status === 'published' ? ['منشور', 'ok'] : ['مسودة', 'warn'];
-          const g = d.allGroups.find(x => x.id === p.group_id) || {};
-          return '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) + '</h3><p class="muted">' + esc(g.name || '') + ' · ' + esc(attLine(att)) + '</p></div>' + badge(l, k) + '</div>' +
-            (r && r.status === 'published' ? '<p class="muted">' + (r.notified_at ? '✓ أُرسل إلى وليّ الأمر' : 'لم يُرسل إلى وليّ الأمر بعد') + '</p>' : '') +
-            '<div class="prow-actions"><button type="button" class="btn ' + (r ? 'btn-ghost' : 'btn-gold') + ' btn-sm" data-coach-report="' + p.id + '">' + (r ? 'تعديل التقرير' : 'كتابة التقرير') + '</button>' +
-            (canSend() && r && r.status === 'published' ? '<button type="button" class="btn btn-wa btn-sm" data-coach-report-wa="' + r.id + '">إرسال لولي الأمر</button>' : '') + '</div></article>';
-        }).join('') + '</div>' : '<p class="empty">لا يوجد لاعبون نشطون في مجموعاتك.</p>');
+      if (!E || d.evalsOff) return '<h2 class="page-title">التقييمات</h2><p class="empty">التقييمات غير متاحة حاليًا. اضغط «تحديث» بعد قليل.</p>';
+      const cur = monthStart(today()), tab = st.evalTab || 'initial', monthly = tab === 'monthly', m = monthly ? st.month || cur : cur;
+      const all = evalPlayers(d), hasOthers = all.some(p => p.other), scoped = all.filter(p => st.evalAll || !p.other);
+      const nDue = scoped.filter(p => evalState(d, p).due).length, nMonthly = scoped.filter(p => monthlyMissing(d, p, m)).length;
+      const rows = scoped.filter(p => monthly ? subsIn(p, m, shiftMonth(m, 1)) : running(p) || d.evals.some(e => e.player_id === p.id)).map(p => {
+        const x = evalState(d, p), e = monthly ? monthlyOf(x, m) : x.initial, key = kind => kind + '|' + p.id + '|' + m;
+        let label, tone, rank, btn = monthly ? ['monthly', 'كتابة التقييم الشهري'] : ['initial', 'كتابة التقييم المبدئي'];
+        if (!x.band) [label, tone, rank, btn] = ['ينقصه تاريخ الميلاد', 'bad', 4, null];
+        else if (e && e.status === 'published') [label, tone, rank, btn] = [E.index(e) + '% · ' + E.LEVELS[E.level(E.index(e))], 'ok', 5, [btn[0], 'تعديل التقييم']];
+        else if (e) [label, tone, rank, btn] = ['مسودة', 'warn', 1, [btn[0], 'إكمال التقييم']];
+        else if (monthly && !x.done) [label, tone, rank, btn] = ['يبدأ بالمبدئي', 'off', 3, ['initial', 'كتابة التقييم المبدئي']];
+        else if (monthly && x.initial.month >= m) [label, tone, rank] = ['المبدئي هذا الشهر', 'off', 4];
+        else if (monthly) [label, tone, rank] = ['لم يُكتب بعد', 'warn', 0];
+        else if (x.due) [label, tone, rank] = ['يحتاج إلى تقييم', 'warn', 0];
+        else [label, tone, rank] = [x.attended == null ? 'بدأ حديثًا' : 'حضر ' + x.attended + ' من 2', 'off', 2];
+        return { p, e, label, tone, rank, btn, key };
+      }).sort((a, b) => a.rank - b.rank || a.p.full_name.localeCompare(b.p.full_name, 'ar'));
+      const seg = (k, l, n) => '<button type="button" data-coach-evaltab="' + k + '" aria-pressed="' + (tab === k) + '"' + (tab === k ? ' class="on"' : '') + '>' + l + (n ? ' <em>' + n + '</em>' : '') + '</button>';
+      return '<h2 class="page-title">التقييمات</h2>' + (monthly && m === cur ? reportBanner(d) : '') +
+        '<div class="ev-seg" role="group" aria-label="نوع التقييم">' + seg('initial', 'المبدئي', nDue) + seg('monthly', 'الشهري', nMonthly) + '</div>' +
+        (monthly ? '<div class="chips ev-chips">' + [shiftMonth(cur, -2), shiftMonth(cur, -1), cur].map(x => '<button type="button" data-coach-month="' + x + '"' + (x === m ? ' class="on"' : '') + '>' + monthName(x).split(' ')[0] + '</button>').join('') + '</div>' : '') +
+        (hasOthers ? '<div class="chips ev-chips"><button type="button" data-coach-evalall="0"' + (st.evalAll ? '' : ' class="on"') + '>مجموعاتي</button><button type="button" data-coach-evalall="1"' + (st.evalAll ? ' class="on"' : '') + '>كل الأكاديمية</button></div>' : '') +
+        '<p class="muted ev-intro">' + (monthly ? 'نفس بنود المبدئي، ومعها الالتزام. تقارن المنصة كل بند بالمبدئي وبالشهر السابق.' : 'يُكتب بعد أول حصتين أو ثلاث، وتُقاس عليه كل التقييمات الشهرية.') + ' يرى وليّ الأمر التقييم بعد نشره فقط.</p>' +
+        (rows.length ? '<div class="c-list">' + rows.map(({ p, e, label, tone, btn, key }) =>
+          '<article class="c-card c-player"><div class="c-head"><span class="avatar">' + esc(p.full_name.charAt(0)) + '</span><div><h3>' + esc(p.full_name) + '</h3><p class="muted">' + esc(ageText(p.birth_date).replace('العمر ', '')) + ' · ' + esc(groupLabel(p.group_id, !p.other).replace(/^مجموعة /, '').split(p.other ? '\n' : ' · ')[0]) + '</p></div>' + badge(label, tone) + '</div>' +
+          (e && e.status === 'published' && canSend() ? '<p class="muted">' + (e.notified_at ? '✓ أُرسل إلى وليّ الأمر' : 'لم يُرسل إلى وليّ الأمر بعد') + '</p>' : '') +
+          '<div class="prow-actions">' + (btn ? '<button type="button" class="btn ' + (e && e.status === 'published' ? 'btn-ghost' : 'btn-gold') + ' btn-sm" data-coach-eval="' + key(btn[0]) + '">' + btn[1] + '</button>' : '') +
+          (canSend() && e && e.status === 'published' ? '<button type="button" class="btn btn-wa btn-sm" data-coach-report-wa="' + e.id + '">إرسال لولي الأمر</button>' : '') + '</div></article>').join('') + '</div>'
+          : '<p class="empty">لا يوجد لاعبون نشطون هنا.</p>');
     }
-    function reportText(p, r) {
-      const parent = p.parent || {}, first = p.full_name.split(' ')[0];
-      const avg = SCORES.reduce((s, [k]) => s + (r[k] || 0), 0) / SCORES.length;
-      return 'أهلًا ' + (parent.full_name || '') + '،\nتقرير ' + first + ' لشهر ' + monthName(r.month) + ' من أكاديمية عزم جاهز 🌟\n' +
-        'التقييم العام: ' + numFmt.format(Math.round(avg * 10) / 10) + ' من 5\n' + (r.strength ? 'نقطة قوة: ' + r.strength + '\n' : '') + (r.next_goal ? 'هدف الشهر الجاي: ' + r.next_goal + '\n' : '') +
-        '\nالتقرير كامل بالدرجات والحضور في حسابك: ' + U.PORTAL_URL;
+    function reportText(p, e) {
+      const parent = p.parent || {}, first = p.full_name.split(' ')[0], pct = E.index(e), names = keys => keys.map(k => E.itemName(e.band, k)).join('، ');
+      return 'أهلًا ' + (parent.full_name || '') + '،\n' + E.title(e) + ' لـ' + first + ' من أكاديمية عزم جاهز 🌟\n' +
+        'المؤشر العام: ' + pct + '% (' + E.LEVELS[E.level(pct)] + ')\n' + (e.strengths.length ? 'أقوى ما عنده: ' + names(e.strengths) + '\n' : '') + (e.focus.length ? 'نركّز معه على: ' + names(e.focus) + '\n' : '') + (e.goal ? 'هدف الشهر الجاي: ' + e.goal + '\n' : '') +
+        (parent.status === 'active' ? '\nالتقييم كامل بكل البنود في حسابك: ' + U.PORTAL_URL : '\nأي سؤال عن التقييم أنا في الخدمة.');
     }
-    function reportWaModal(r) {
-      const p = st.data.playerMap.get(r.player_id); if (!p) return;
-      const phone = p.parent?.phone || p.parent?.username, msg = reportText(p, r), link = wa(phone, msg);
-      const m = U.modal('<h3>إرسال التقرير لولي الأمر</h3><p class="muted">رسالة تنبيه بالتقرير، والتفاصيل كاملة في حساب ولي الأمر.</p><div class="wa-preview">' + esc(msg) + '</div>' +
+    function reportWaModal(e) {
+      const p = evalPlayer(st.data, e.player_id); if (!p) return;
+      const phone = p.parent?.phone || p.parent?.username, msg = reportText(p, e), link = wa(phone, msg);
+      const m = U.modal('<h3>إرسال التقييم لولي الأمر</h3><p class="muted">ملخص التقييم في رسالة واتساب.</p><div class="wa-preview">' + esc(msg) + '</div>' +
         '<div class="actions">' + (link ? '<a class="btn btn-wa btn-block" target="_blank" rel="noopener" href="' + esc(link) + '" data-report-sent>أرسل عبر واتساب</a>' : '<p class="muted">لا يوجد جوال مسجّل لولي الأمر.</p>') +
         '<button class="btn btn-ghost btn-block" type="button" data-close>تم</button></div>');
       const a = m.querySelector('[data-report-sent]');
       if (a) a.addEventListener('click', () => {
-        sb.from('monthly_reports').update({ notified_at: new Date().toISOString() }).eq('id', r.id).then(res => { if (!res.error) { r.notified_at = new Date().toISOString(); if (st.section === 'reports') render(); } });
+        sb.from('player_evaluations').update({ notified_at: new Date().toISOString() }).eq('id', e.id).then(res => { if (!res.error) { const row = st.data.evals.find(x => x.id === e.id); if (row) row.notified_at = new Date().toISOString(); if (st.section === 'reports') render(true); } });
       });
     }
-    function reportModal(p) {
-      const d = st.data, month = st.month || monthStart(today()), r = reportOf(d, p.id, month) || {};
-      const prev = d.reports.filter(x => x.player_id === p.id && x.month < month && x.status === 'published').sort((a, b) => b.month.localeCompare(a.month))[0];
-      const area = (name, label, ph) => '<div class="field"><label for="r-' + name + '">' + label + '</label><textarea id="r-' + name + '" maxlength="600" placeholder="' + ph + '">' + esc(r[name] || '') + '</textarea></div>';
-      const m = U.modal('<h3>تقرير ' + esc(p.full_name) + '</h3><p class="muted">' + monthName(month) + ' · ' + esc(attLine(monthAtt(d, p.id, month))) + '</p>' +
-        '<p class="form-section" style="margin-top:12px">الدرجات من 1 إلى 5</p><div class="score-list">' + SCORES.map(([k, l]) =>
-          '<div class="score-row" data-score="' + k + '"><span>' + l + (prev && prev[k] ? ' <small class="muted">(الشهر السابق ' + prev[k] + ')</small>' : '') + '</span><div class="score-pick" role="group" aria-label="' + l + '">' +
-          [1, 2, 3, 4, 5].map(v => '<button type="button" data-v="' + v + '"' + (r[k] === v ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + v + '</button>').join('') + '</div></div>').join('') + '</div>' +
-        '<p class="form-section" style="margin-top:12px">ملاحظات المدرب</p><div class="form-grid">' +
-        area('strength', 'نقطة قوة', 'مثال: سرعته في استلام الكرة') + area('to_improve', 'يحتاج إلى تحسين', 'مثال: التمرير بالقدم الشمال') + area('next_goal', 'هدف الشهر الجاي', 'مثال: يسدد 5 من 10 على المرمى') + '</div>' +
-        '<p class="form-error" id="r-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-r-save="published">' + (r.status === 'published' ? 'حفظ التعديلات' : 'نشر لولي الأمر') + '</button>' +
-        '<button class="btn btn-ghost btn-block" type="button" data-r-save="draft">' + (r.status === 'published' ? 'إخفاء ورجوعه مسودة' : 'حفظ كمسودة') + '</button><button class="btn btn-ghost btn-block" type="button" data-close>إلغاء</button></div>');
-      m.querySelector('.modal-box').classList.add('c-wide');
-      m.querySelectorAll('.score-pick').forEach(box => box.addEventListener('click', e => {
+    // نافذة التقييم: أزرار 1 إلى 5 لكل بند، والنسبة والنقاط تتحسب قدام المدرب
+    function evalModal(p, kind, month) {
+      const d = st.data, x = evalState(d, p); if (!x.band) { U.toast('أضف تاريخ ميلاد اللاعب أولًا'); return; }
+      const monthly = kind === 'monthly', saved = monthly ? monthlyOf(x, month) : x.initial, band = saved ? saved.band : x.band;
+      const rec = { id: saved ? saved.id : null, kind, band, month: saved ? saved.month : month };
+      const { first, prev } = E.baseline(rec, x.list), att = p.other ? null : monthAtt(d, p.id, month), list = E.items(band);
+      const draftKey = 'azm-eval-' + p.id + '-' + kind + '-' + band + '-' + rec.month;
+      let v = saved ? { scores: { ...saved.scores }, extra: { ...saved.extra }, notes: { ...saved.notes }, strengths: saved.strengths.slice(), focus: saved.focus.slice(), goal: saved.goal || '', coach_note: saved.coach_note || '' }
+        : { scores: {}, extra: {}, notes: {}, strengths: [], focus: [], goal: '', coach_note: '' };
+      let restored = false;
+      try { const raw = JSON.parse(sessionStorage.getItem(draftKey)); if (raw && raw.base === (saved ? saved.updated_at || saved.published_at || saved.id : '')) { v = raw.v; restored = true; } } catch (err) { /* مفيش نسخة محفوظة */ }
+      const auto = monthly ? E.attendanceScore(att) : null;
+      if (monthly && v.extra.attendance == null && auto) v.extra.attendance = auto;
+      // لو المدرب غيّر النقاط بنفسه ما نبدّلهاش تلقائيًا
+      const same = (a, b) => a.join() === b.join();
+      let manual = v.manual || Boolean(saved && !(same(saved.strengths, E.points(band, saved.scores).strengths) && same(saved.focus, E.points(band, saved.scores).focus)));
+      const before = prev || first, hist = k => before && before.scores[k] ? '<small>' + (before.kind === 'initial' ? 'المبدئي ' : 'الشهر السابق ') + before.scores[k] + '</small>' : '';
+      const row = (set, k, name, extra) => '<li data-ev="' + set + ':' + k + '"><div class="ev-name"><b>' + name + '</b><em data-word></em>' + extra + '</div><div class="ev-pick" role="group" aria-label="' + esc(name) + '">' +
+        [1, 2, 3, 4, 5].map(n => '<button type="button" data-v="' + n + '" aria-label="' + n + ' ' + E.LEVELS[n] + '">' + n + '</button>').join('') + '</div>' +
+        '<button type="button" class="ev-note-btn" data-note-open>+ ملاحظة</button><input type="text" data-note="' + k + '" maxlength="200" placeholder="ملاحظة قصيرة (اختيارية)" value="' + esc(v.notes[k] || '') + '" aria-label="ملاحظة على ' + esc(name) + '"' + (v.notes[k] ? '' : ' hidden') + '></li>';
+      const m = U.modal('<div class="ev-head"><div><h3>' + esc(p.full_name) + '</h3><p>' + (monthly ? 'التقييم الشهري · ' + monthName(month) : 'التقييم المبدئي') + '</p></div><div class="ev-live" aria-live="polite"></div><button type="button" class="ev-x" data-close aria-label="إغلاق">✕</button></div>' +
+        '<p class="ev-key"><span>بنود سن ' + E.BANDS[band].label + ' · الدرجات:</span><span>1 بداية الطريق</span><span>2 في طور التطور</span><span>3 جيد</span><span>4 متقدم</span><span>5 متميز</span></p>' +
+        '<ol class="ev-form">' + list.map(([k, name]) => row('scores', k, name, hist(k))).join('') + '</ol>' +
+        (monthly ? '<p class="form-section">التقدم والالتزام</p><p class="muted ev-sub">لا يدخل في المؤشر العام.</p><ol class="ev-form">' + E.EXTRA.map(([k, name]) => row('extra', k, name, k === 'attendance' && auto ? '<small>من سجل الحضور: ' + esc(attLine(att)) + '</small>' : '')).join('') + '</ol>' : '') +
+        '<p class="form-section">نقاط التقييم</p><div class="ev-auto"></div>' +
+        '<div class="form-grid"><div class="field"><label for="ev-goal">هدف الشهر القادم (اختياري)</label><textarea id="ev-goal" maxlength="600" placeholder="مثال: يمرر بالقدم الشمال 10 مرات صحيحة">' + esc(v.goal) + '</textarea></div>' +
+        '<div class="field"><label for="ev-cn">ملاحظة لولي الأمر (اختيارية)</label><textarea id="ev-cn" maxlength="600" placeholder="كلمة قصيرة عن أداء اللاعب">' + esc(v.coach_note) + '</textarea></div></div>' +
+        '<p class="form-error" role="alert"></p><div class="actions"><button class="btn btn-gold btn-block" type="button" data-ev-save="published">' + (saved && saved.status === 'published' ? 'حفظ التعديلات' : 'نشر لولي الأمر') + '</button>' +
+        '<button class="btn btn-ghost btn-block" type="button" data-ev-save="draft">' + (saved && saved.status === 'published' ? 'إخفاء عن ولي الأمر وحفظ كمسودة' : 'حفظ كمسودة') + '</button></div>');
+      const box = m.querySelector('.modal-box'), err = m.querySelector('.form-error'); box.classList.add('c-wide', 'ev-modal');
+      const keep = () => { v.manual = manual; try { sessionStorage.setItem(draftKey, JSON.stringify({ base: saved ? saved.updated_at || saved.published_at || saved.id : '', v })); } catch (e2) { /* التخزين مقفول */ } };
+      function paintScores() {
+        m.querySelectorAll('[data-ev]').forEach(li => {
+          const [set, k] = li.dataset.ev.split(':'), val = v[set][k] || 0;
+          li.classList.toggle('done', Boolean(val)); li.querySelector('[data-word]').textContent = E.LEVELS[val];
+          li.querySelectorAll('[data-v]').forEach(b => { const on = Number(b.dataset.v) === val; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+        });
+        const n = list.filter(([k]) => v.scores[k]).length, pct = E.index({ band, scores: v.scores });
+        m.querySelector('.ev-live').innerHTML = n === list.length ? E.dial(pct, 58) : '<span class="ev-count"><b>' + n + '</b> من ' + list.length + '</span>';
+        if (!manual) Object.assign(v, E.points(band, v.scores));
+        const group = (key, title) => '<div class="ev-point ' + (key === 'focus' ? 'work' : 'good') + '"><small>' + title + '</small>' + (v[key].length ? v[key].map(k => '<b>' + esc(E.itemName(band, k)) + '</b>').join('') : '<span class="muted">—</span>') +
+          '<details' + (open[key] ? ' open' : '') + ' data-points="' + key + '"><summary>تغيير</summary><div class="chips">' + list.map(([k, name]) => '<button type="button" data-point="' + key + ':' + k + '" aria-pressed="' + v[key].includes(k) + '"' + (v[key].includes(k) ? ' class="on"' : '') + '>' + esc(name) + '</button>').join('') + '</div></details></div>';
+        const auto2 = m.querySelector('.ev-auto');
+        auto2.innerHTML = n < list.length ? '<p class="muted">تظهر أقوى نقطتين وأهم نقطتين للتطوير تلقائيًا بعد إكمال الدرجات.</p>' : '<div class="ev-points">' + group('strengths', 'أقوى نقطتين') + group('focus', 'أهم نقطتين للتطوير') + '</div>';
+        auto2.querySelectorAll('details').forEach(x2 => x2.addEventListener('toggle', () => { open[x2.dataset.points] = x2.open; }));
+      }
+      const open = {};
+      paintScores(); if (restored) U.toast('رجّعنا لك آخر درجات اخترتها ولم تُحفظ');
+      box.addEventListener('click', e => {
         const b = e.target.closest('button'); if (!b) return;
-        box.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
-      }));
-      m.querySelectorAll('[data-r-save]').forEach(btn => btn.addEventListener('click', async function () {
-        const status = this.dataset.rSave, err = m.querySelector('#r-error'); err.textContent = '';
-        const row = { player_id: p.id, month, status, coach_id: profile.id };
-        SCORES.forEach(([k]) => { const on = m.querySelector('[data-score="' + k + '"] button.on'); row[k] = on ? Number(on.dataset.v) : null; });
-        ['strength', 'to_improve', 'next_goal'].forEach(k => { row[k] = m.querySelector('#r-' + k).value.trim() || null; });
-        if (status === 'published') {
-          const miss = SCORES.filter(([k]) => row[k] == null).map(x => x[1]);
-          if (miss.length) { err.textContent = 'اختر درجة لـ: ' + miss.join('، ') + ' قبل النشر.'; return; }
+        if (b.dataset.v) { const [set, k] = b.closest('[data-ev]').dataset.ev.split(':'); v[set][k] = Number(b.dataset.v); err.textContent = ''; b.closest('[data-ev]').classList.remove('miss'); paintScores(); keep(); }
+        else if (b.hasAttribute('data-note-open')) { const i = b.nextElementSibling; i.hidden = false; i.focus(); }
+        else if (b.dataset.point) {
+          const [key, k] = b.dataset.point.split(':'), other = key === 'focus' ? 'strengths' : 'focus'; manual = true;
+          v[other] = v[other].filter(q => q !== k); v[key] = v[key].includes(k) ? v[key].filter(q => q !== k) : v[key].concat(k).slice(-2);
+          paintScores(); keep();
         }
+      });
+      box.addEventListener('input', e => {
+        if (e.target.dataset.note) { const t = e.target.value.trim(); if (t) v.notes[e.target.dataset.note] = t; else delete v.notes[e.target.dataset.note]; }
+        if (e.target.id === 'ev-goal') v.goal = e.target.value; if (e.target.id === 'ev-cn') v.coach_note = e.target.value;
+        keep();
+      });
+      m.querySelectorAll('[data-ev-save]').forEach(btn => btn.addEventListener('click', async function () {
+        const status = this.dataset.evSave; err.textContent = '';
+        if (status === 'published') {
+          const miss = [...m.querySelectorAll('[data-ev]:not(.done)')]; miss.forEach(li => li.classList.add('miss'));
+          if (miss.length) { err.textContent = 'باقي ' + miss.length + (miss.length === 1 ? ' بند' : miss.length > 10 ? ' بندًا' : ' بنود') + ' من غير درجة.'; miss[0].scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+        }
+        const vals = { scores: v.scores, extra: monthly ? v.extra : {}, notes: v.notes, strengths: v.strengths, focus: v.focus, goal: v.goal.trim() || null, coach_note: v.coach_note.trim() || null, status };
         U.busy(this, true, 'جاري الحفظ…');
-        const res = await sb.from('monthly_reports').upsert(row, { onConflict: 'player_id,month' }).select().single();
+        const q = saved ? sb.from('player_evaluations').update(vals).eq('id', saved.id) : sb.from('player_evaluations').insert({ player_id: p.id, kind, band, month: rec.month, ...vals });
+        const res = await q.select(E.FIELDS).single();
         U.busy(this, false);
-        if (res.error) { console.error(res.error); err.textContent = U.friendly(res.error); return; }
+        if (res.error) { console.error(res.error); err.textContent = res.error.code === '23505' ? 'التقييم ده اتكتب بالفعل. اقفل النافذة واضغط «تحديث».' : U.friendly(res.error); return; }
+        try { sessionStorage.removeItem(draftKey); } catch (e2) { /* التخزين مقفول */ }
         U.closeModal(); await reload(true);
-        if (status === 'published' && r.status !== 'published') reportWaModal(res.data);
-        else U.toast(status === 'published' ? 'حُفظ التقرير' : 'حُفظ كمسودة');
+        if (status === 'published' && !(saved && saved.status === 'published') && canSend()) reportWaModal(res.data);
+        else U.toast(status === 'published' ? 'نُشر التقييم لولي الأمر' : 'حُفظ كمسودة');
       }));
+    }
+    function openEval(value) {
+      const d = st.data, [kind, id, month] = value.split('|'), p = evalPlayer(d, id); if (!p || !E) return;
+      if (d.evalsOff) { U.toast('التقييمات غير متاحة حاليًا'); return; }
+      const cur = monthStart(today()), x = evalState(d, p);
+      evalModal(p, kind === 'auto' ? (x.done && x.initial.month < cur ? 'monthly' : 'initial') : kind, month || cur);
     }
 
     /* ---------- الإعلانات ---------- */
@@ -1536,12 +1630,13 @@
       const box = root.querySelector('.coach-shell');
       if (painted !== st.section && UI.isApp()) box.classList.add('app-enter');
       painted = st.section;
-      const rowTitle = { players: 'ملف المشترك', new: 'طلب الاشتراك', reports: 'التقرير الشهري', uniforms: 'طلب الزي', manage: 'ملف اللاعب' }[st.section];
+      const rowTitle = { players: 'ملف المشترك', new: 'طلب الاشتراك', reports: 'تقييم اللاعب', uniforms: 'طلب الزي', manage: 'ملف اللاعب' }[st.section];
       if (rowTitle) UI.rows(root, box.querySelectorAll('.main > .c-list > .c-card'), rowTitle, { single: st.section === 'reports' });
       UI.tables(box);
       UI.pull({ shell: box, refresh: () => reload(true), blocked: () => !!st.uniPick || !!(st.section === 'attendance' && st.att?.marks) || !!document.querySelector('#modal-root > *') });
     }
     function render(keepScroll) {
+      if (!st.data && st.section !== 'more') return; // لسه بتحمّل، وهترسم القسم المطلوب أول ما تخلص
       const y = window.scrollY;
       paint(views[st.section](st.data));
       if (st.section === 'uniforms' && st.uniPick && st.data?.canManage) wireUniPick();
@@ -1772,7 +1867,7 @@
       }
       const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
         '[data-uni-deliver], [data-uni-filter], [data-uni-pick], [data-uni-save], [data-uni-cancel], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
-        '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-report], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense], [data-coach-custody], [data-manage], [data-wa-player], [data-my-kids]');
+        '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-eval], [data-coach-evaltab], [data-coach-evalall], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense], [data-coach-custody], [data-manage], [data-wa-player], [data-my-kids]');
       if (!t || t.disabled) return;
       e.preventDefault();
       const d = st.data;
@@ -1864,8 +1959,10 @@
       }
       else if (t.dataset.attSave) saveAttendance(t, t.dataset.attSave);
       else if (t.dataset.coachMonth) { st.month = t.dataset.coachMonth; render(); }
-      else if (t.dataset.coachReport) { const p = d.playerMap.get(t.dataset.coachReport); if (p) reportModal(p); }
-      else if (t.dataset.coachReportWa) { const r = d.reports.find(x => x.id === t.dataset.coachReportWa); if (r) reportWaModal(r); }
+      else if (t.dataset.coachEval) openEval(t.dataset.coachEval);
+      else if (t.dataset.coachEvaltab) { st.evalTab = t.dataset.coachEvaltab; if (st.section === 'reports') render(); else go('reports'); }
+      else if (t.dataset.coachEvalall) { st.evalAll = t.dataset.coachEvalall === '1'; render(); }
+      else if (t.dataset.coachReportWa) { const r = d.evals.find(x => x.id === t.dataset.coachReportWa); if (r) reportWaModal(r); }
       else if (t.dataset.coachNewsDel) {
         if (!window.confirm('هل تريد حذف هذا الإعلان؟ سيختفي من حسابات أولياء الأمور.')) return;
         const res = await sb.from('announcements').delete().eq('id', t.dataset.coachNewsDel);

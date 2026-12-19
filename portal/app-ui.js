@@ -67,9 +67,9 @@
   const plain = text => { const n = document.createElement('i'); n.textContent = text == null ? '' : text; return n.innerHTML.replace(/"/g, '&quot;'); };
 
   // الشريط العلوي والسفلي وصفحة «المزيد»: attr هي السمة اللي اللوحة بتسمع لها (مثل data-coach-section)
-  function bar({ title, back, refresh }) {
+  function bar({ title, back, refresh, extra = '' }) {
     return '<header class="sup-appbar">' + (back ? '<button type="button" ' + back + ' aria-label="رجوع">' + icons.back + '</button>' : '') +
-      '<h1>' + plain(title) + '</h1><button type="button" ' + refresh + ' aria-label="تحديث">' + icons.refresh + '</button></header>';
+      '<h1>' + plain(title) + '</h1>' + extra + '<button type="button" ' + refresh + ' aria-label="تحديث">' + icons.refresh + '</button></header>';
   }
   function tabs({ attr, items, current }) {
     return '<nav class="sup-tabs" aria-label="التنقل" style="grid-template-columns:repeat(' + items.length + ',minmax(0,1fr))">' + items.map(([key, label, icon, n]) =>

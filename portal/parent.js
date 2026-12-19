@@ -82,7 +82,7 @@
           ? sb.from('payments').select('subscription_id, amount, payment_method').in('subscription_id', subIds)
           : sb.rpc('my_subscription_amounts'),
         sb.from('uniform_orders').select('id, player_id, order_no, size, status, amount, reject_reason, created_at, confirmed_at, delivered_at').eq('parent_id', profile.id).order('created_at', { ascending: false }),
-        ids.length ? sb.from('monthly_reports').select('id, player_id, month').in('player_id', ids).eq('status', 'published') : { data: [] },
+        ids.length ? sb.from('player_evaluations').select('id, player_id, kind, month, published_at').in('player_id', ids).eq('status', 'published') : { data: [] },
         gids.length ? sb.from('sessions').select('id, group_id, date, start_time, is_cancelled').in('group_id', gids).gte('date', today()).lte('date', addDays(today(), 28)) : { data: [] },
         sb.from('announcements').select('id, title, body, group_id, created_at').order('created_at', { ascending: false }).limit(10),
         // الغياب في آخر 45 يوم: تنبيه لولي الأمر لحد ما يشوفه أو يبعت عذر
@@ -248,6 +248,7 @@
         else if (i.soon) out.push(['warn', 'اشتراك ' + firstName(p) + ' يخلص ' + (i.left === 0 ? 'النهارده' : 'بعد ' + daysText(i.left)), (i.remain ? 'باقي ' + sessionsText(i.remain) + '. ' : '') + 'جدّد بدري علشان ما يفوتش تمرين.', ['تفاصيل الاشتراك', 'subscription']]);
         if (p.status === 'active' && p.freeze && !i.expired) out.push(['info', p.freeze.start_date <= today() ? 'اشتراك ' + firstName(p) + ' متجمّد لحد ' + U.fmt(p.freeze.end_date) : 'اشتراك ' + firstName(p) + ' هيتجمّد من ' + U.fmt(p.freeze.start_date) + ' لحد ' + U.fmt(p.freeze.end_date),
           'التدريب بيرجع بعد التجميد، والحصص اللي فاتت اتضافت لآخر الاشتراك. النهاية الجديدة ' + U.fmt(i.s.end_date) + '.', ['تفاصيل الاشتراك', 'subscription']]);
+        if (newReport(p)) out.push(['info', (lastEval(p).kind === 'initial' ? 'التقييم المبدئي' : 'التقييم الشهري') + ' لـ' + firstName(p) + ' جاهز', 'شوف مستواه ونقاط قوته وهدف الشهر الجاي.', ['شوف التقييم', 'progress', p.id]]);
         if (p.status === 'active') {
           if (p.uState === 'none') out.push(['gold', firstName(p) + ' لسه ماعندوش زي الأكاديمية', 'الزي الرسمي 99 ريال شامل الشراريب والشنطة.', ['اطلب الزي', 'uniform']]);
           if (p.uState === 'rejected') out.push(['bad', 'طلب زي ' + firstName(p) + ' محتاج تعديل', p.uniform.reject_reason || '', ['عدّل الطلب', 'uniform']]);
@@ -260,7 +261,7 @@
     }
     function alertCards(list) {
       return list.map(([tone, title, text, act]) => '<article class="pp-alert pp-' + tone + '"><div><b>' + esc(title) + '</b>' + (text ? '<p>' + esc(text) + '</p>' : '') + '</div>' +
-        (act ? '<button type="button" class="btn ' + (tone === 'gold' ? 'btn-gold' : 'btn-ghost') + ' btn-sm" data-pp-go="' + act[1] + '">' + esc(act[0]) + '</button>' : '') + '</article>').join('');
+        (act ? '<button type="button" class="btn ' + (tone === 'gold' ? 'btn-gold' : 'btn-ghost') + ' btn-sm" data-pp-go="' + act[1] + '"' + (act[2] ? ' data-pp-kid="' + act[2] + '"' : '') + '>' + esc(act[0]) + '</button>' : '') + '</article>').join('');
     }
     function viewHome() {
       const kids = st.d.kids;
@@ -328,8 +329,9 @@
       st.d.absences.forEach(a => { if (a.player_id === pid && !a.parent_seen_at) a.parent_seen_at = t; });
     }
 
+    const lastEval = p => st.d.reports.filter(r => r.player_id === p.id).sort((a, b) => b.published_at.localeCompare(a.published_at))[0];
     function newReport(p) {
-      const mine = st.d.reports.filter(r => r.player_id === p.id).sort((a, b) => b.month.localeCompare(a.month))[0];
+      const mine = lastEval(p);
       if (!mine) return false;
       try { return localStorage.getItem('azm-report-seen-' + p.id) !== mine.id; } catch (e) { return false; }
     }

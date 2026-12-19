@@ -15,6 +15,8 @@
   .sup-appbar button[hidden] { display: none; }
   .sup-appbar button:active { background: rgba(255, 255, 255, .1); }
   .sup-appbar svg { width: 23px; height: 23px; }
+  .sup-appbar .app-bell { position: relative; }
+  .app-bell em { position: absolute; top: 3px; inset-inline-end: 3px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; background: #c8452f; color: #fff; font: 800 11px/1 var(--font); box-shadow: 0 0 0 2px #0b1712; }
   .support-head, .support-sidebar { display: none; }
 
   /* الشريط السفلي */

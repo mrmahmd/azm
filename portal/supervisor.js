@@ -19,10 +19,10 @@
   };
   const entities = {
     players: 'المشتركون', groups: 'المجموعات', subscriptions: 'الاشتراكات',
-    sessions: 'الحصص', attendance: 'الحضور', monthly_reports: 'التقارير الشهرية'
+    sessions: 'الحصص', attendance: 'الحضور', monthly_reports: 'التقارير الشهرية', player_evaluations: 'التقييمات'
   };
   const actions = { insert: 'إضافة', update: 'تحديث', delete: 'حذف' };
-  const scoreLabels = { ball: 'التحكم بالكرة', pass: 'التمرير', shot: 'التسديد', fitness: 'اللياقة', discipline: 'الانضباط' };
+  const E = window.AZM_EVAL;
   const colors = ['var(--gold)', 'var(--green)', 'var(--blue)', 'var(--yellow)', 'var(--red)'];
   const openingDay = '2026-12-05';
   const openingMonth = openingDay.slice(0, 7);
@@ -995,7 +995,7 @@
       if (state.reportKind === 'summary') return { title: selected, columns: ['المؤشر', 'القيمة'], rows: [
         ['المشتركون الجدد', newRows.length], ['اشتراك نشط بنهاية الفترة', activeAtEnd], ['حاضر', stats.present], ['غائب', stats.absent],
         ['بعذر', stats.excused], ['نسبة الحضور', pct(D.ratio(stats.present, stats.total))], ['التجديدات المسجّلة', renewal.renewed],
-        ['نسبة التجديد', pct(D.ratio(renewal.renewed, renewal.total))], ['التقارير المنشورة', data.reports.filter(row => row.status === 'published').length]
+        ['نسبة التجديد', pct(D.ratio(renewal.renewed, renewal.total))], ['التقييمات المنشورة', data.reports.filter(row => row.status === 'published' && row.month >= period.start).length]
       ] };
       if (state.reportKind === 'members') {
         const rows = [...history.entries()].flatMap(([playerId, list]) => {
@@ -1025,7 +1025,9 @@
       return { title: selected, columns: [], rows: [] };
     }
     function coachReports(data) {
-      const source = new Map(data.reports.map(row => [row.player_id + '|' + row.month.slice(0, 7), row]));
+      const source = new Map(data.reports.filter(row => row.month >= data.period.start).map(row => [row.player_id + '|' + row.month.slice(0, 7) + (row.kind === 'initial' ? '|' + row.band : ''), row]));
+      const firstEval = new Map();
+      for (const row of data.reports) if (row.kind === 'initial' && row.status === 'published' && !(firstEval.get(row.player_id) <= row.month)) firstEval.set(row.player_id, row.month);
       const periodStart = data.period.start.slice(0, 7);
       const periodEnd = data.period.through.slice(0, 7);
       const months = D.monthSeries(periodEnd, 12).filter(month => month >= periodStart);
@@ -1033,7 +1035,7 @@
         for (const month of months) {
           const period = D.periodFor(month, 'month', now);
           const key = playerId + '|' + month;
-          if (!source.has(key) && list.some(row => row.start_date <= period.through && row.end_date >= period.start)) {
+          if (!source.has(key) && firstEval.get(playerId)?.slice(0, 7) < month && list.some(row => row.start_date <= period.through && row.end_date >= period.start)) {
             source.set(key, { player_id: playerId, month: period.start, status: 'missing' });
           }
         }
@@ -1045,12 +1047,12 @@
       const monthly = coachReports(data);
       return title(data.period.label) + periodForm(true) + '<div class="super-reports">' +
         card(state.output.title, (state.output.rows.length ? exportButtons() : '') + outputTable(state.output, 'report')) +
-        card('التقارير الشهرية من المدرب',
-          pagination('monthly', monthly, rows => table(['اللاعب', 'المجموعة الحالية', 'الشهر', 'الحالة', 'عرض'],
+        card('تقييمات المدربين',
+          pagination('monthly', monthly, rows => table(['اللاعب', 'المجموعة الحالية', 'التقييم', 'المؤشر العام', 'الحالة', 'عرض'],
             rows.map(row => {
               const player = data.playerIndex.get(row.player_id);
-              return [escape(person(player)), escape(groupName(data, player?.group_id)), escape(D.monthName(row.month.slice(0, 7))),
-                badge(row.status), row.id ? rowButton('report', row.id, 'عرض التقرير') : '—'];
+              return [escape(person(player)), escape(groupName(data, player?.group_id)), row.kind === 'initial' ? 'مبدئي' : escape(D.monthName(row.month.slice(0, 7))), row.status === 'published' ? E.index(row) + '%' : '—',
+                badge(row.status), row.id ? rowButton('report', row.id, 'عرض التقييم') : '—'];
             })))) + '</div>';
     }
 
@@ -1141,10 +1143,10 @@
           fields.push(['مدفوعات الاشتراك المعروض', currentPayments.length ? money(paid) : 'لا يوجد دفع مسجّل'],
             ['طلبات سلة المرتبطة', [...new Set(currentPayments.map(payment => payment.salla_order_no).filter(Boolean))].join('، ') || '—']);
         }
-        const monthly = can('reports') ? '<h3>التقارير الشهرية</h3>' + (records.length
+        const monthly = can('reports') ? '<h3>التقييمات</h3>' + (records.length
           ? '<div class="chips">' + records.slice().reverse().map(row =>
-              rowButton('report', row.id, escape(D.monthName(row.month.slice(0, 7))) + ' · ' + statuses[row.status]?.[0])).join('') + '</div>'
-          : empty('لا توجد تقارير شهرية.')) : '';
+              rowButton('report', row.id, escape(row.kind === 'initial' ? 'المبدئي' : D.monthName(row.month.slice(0, 7))) + ' · ' + statuses[row.status]?.[0])).join('') + '</div>'
+          : empty('لا توجد تقييمات.')) : '';
         shellDialog(player.full_name, detailsGrid(fields) + monthly);
       } catch {
         if (ticket === state.detail && dialog.open) shellDialog('ملف المشترك', empty('تعذّر تحميل ملف المشترك.'));
@@ -1153,16 +1155,17 @@
     async function showReport(id) {
       if (!can('reports')) return;
       const ticket = ++state.detail;
-      shellDialog('تقرير المدرب', '<p class="super-note" role="status">جاري التحميل…</p>');
+      shellDialog('تقييم اللاعب', '<p class="super-note" role="status">جاري التحميل…</p>');
       try {
         const row = await read.report(id);
         if (ticket !== state.detail || !dialog.open) return;
-        if (!row) { shellDialog('تقرير المدرب', empty('التقرير غير متاح.')); return; }
-        const values = Object.entries(scoreLabels).map(([key, label]) => [label, row[key] == null ? '—' : num(row[key]) + ' / 5']);
-        values.push(['نقاط القوة', row.strength], ['جوانب التحسين', row.to_improve], ['الهدف القادم', row.next_goal]);
-        shellDialog('تقرير المدرب · ' + D.monthName(row.month.slice(0, 7)), badge(row.status) + detailsGrid(values));
+        if (!row) { shellDialog('تقييم اللاعب', empty('التقييم غير متاح.')); return; }
+        // للمقارنة بالمبدئي وبالشهر السابق نحتاج باقي تقييمات اللاعب
+        const others = await read.reports(null, row.player_id);
+        if (ticket !== state.detail || !dialog.open) return;
+        shellDialog(E.title(row), '<div class="ev-view">' + badge(row.status) + E.body(row, others) + '</div>');
       } catch {
-        if (ticket === state.detail && dialog.open) shellDialog('تقرير المدرب', empty('تعذّر تحميل التقرير.'));
+        if (ticket === state.detail && dialog.open) shellDialog('تقييم اللاعب', empty('تعذّر تحميل التقييم.'));
       }
     }
     dialog.addEventListener('close', () => { state.detail++; dialog.replaceChildren(); });

@@ -69,7 +69,7 @@
       const RANK = ['bad', 'warn', 'info', 'gold', 'ok'];
       const rest = x.alertsList().sort((a, b) => RANK.indexOf(a[0]) - RANK.indexOf(b[0])).map(([tone, title, text, act]) => {
         const uniform = act ? /^uniform/.test(act[1]) : tone === 'ok', to = act ? act[1] : uniform ? 'uniform' : '';
-        return row(tone, uniform ? I.jersey : to === 'subscription' ? I.card : I.clock, title, text, to ? 'data-pp-go="' + to + '"' : '');
+        return row(tone, uniform ? I.jersey : to === 'subscription' ? I.card : I.clock, title, text, to ? 'data-pp-go="' + to + '"' + (act && act[2] ? ' data-pp-kid="' + act[2] + '"' : '') : '');
       });
       return notices.concat(absences, rest);
     }

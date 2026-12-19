@@ -34,6 +34,7 @@
     payments: ['المالية', 'paid_at', 'salla_order_no', { salla_order_no: 'طلب سلة', amount: 'المبلغ', subscription_id: 'معرّف الاشتراك', paid_at: 'تاريخ الدفع', recorded_by: 'سجّله', receipt_path: 'مسار الإيصال' }],
     sessions: ['الحصص', 'date', null, { group_id: 'المجموعة', date: 'اليوم', start_time: 'من', end_time: 'إلى', is_cancelled: 'أُلغيت' }],
     attendance: ['الحضور', 'recorded_at', null, { player_id: 'اللاعب', status: 'الحالة', session_id: 'معرّف الحصة', recorded_at: 'وقت التسجيل', recorded_by: 'سجّله' }],
+    player_evaluations: ['التقييمات', 'month', null, { player_id: 'اللاعب', kind: 'النوع', band: 'الفئة العمرية', month: 'الشهر', status: 'الحالة', published_at: 'وقت النشر', goal: 'هدف الشهر القادم', coach_note: 'ملاحظة لولي الأمر', notified_at: 'تاريخ الإرسال', coach_id: 'المدرب', updated_at: 'آخر تعديل', created_at: 'تاريخ الإنشاء' }],
     monthly_reports: ['التقارير الشهرية', 'month', null, { player_id: 'اللاعب', month: 'الشهر', status: 'الحالة', published_at: 'وقت النشر', ball: 'التحكم بالكرة', pass: 'التمرير', shot: 'التسديد', fitness: 'اللياقة', discipline: 'الانضباط', strength: 'نقاط القوة', to_improve: 'جوانب التحسين', next_goal: 'الهدف القادم', notified_at: 'تاريخ الإشعار', coach_id: 'المدرب', updated_at: 'آخر تعديل', created_at: 'تاريخ الإنشاء' }],
     announcements: ['الإعلانات', 'created_at', 'title', { title: 'العنوان', group_id: 'المجموعة', created_at: 'النشر', body: 'المحتوى', created_by: 'أنشأه' }],
     audit_log: ['سجل العمليات', 'id', 'action', { at: 'الوقت', action: 'العملية', entity: 'القسم', actor_id: 'المنفّذ', entity_id: 'معرّف السجل', details: 'التفاصيل' }],
@@ -77,7 +78,7 @@
   const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing']);
   const navigation = [
     ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'uniform_orders', 'profiles', 'activation_codes', 'staff_permissions']],
-    ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'monthly_reports', 'announcements']],
+    ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'player_evaluations', 'announcements']],
     ['السجلات والإعدادات', ['audit_log', 'login_events', 'settings']]
   ];
   const compositeKeys = new Set(['request_players', 'attendance', 'staff_permissions', 'settings']);

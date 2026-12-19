@@ -342,25 +342,7 @@
     try { return localStorage.getItem(seenKey(p.id)) !== mine.id; } catch (e) { return false; }
   }
   /* ---------- صفحة الابن: الاشتراك والمواعيد والحضور والتقرير الشهري والإعلانات ---------- */
-  var SCORES = [['ball', 'التحكم بالكرة'], ['pass', 'التمرير'], ['shot', 'التسديد'], ['fitness', 'اللياقة'], ['discipline', 'الانضباط']];
   var ATT_NAMES = { present: ['حاضر', 'st-ok'], absent: ['غايب', 'st-bad'], excused: ['بعذر', 'st-warn'] };
-  function monthLabel(m) { var p = m.split('-'); return MONTHS[+p[1] - 1] + ' ' + p[0]; }
-  function avgOf(r) { var s = 0; SCORES.forEach(function (x) { s += r[x[0]] || 0; }); return Math.round(s / SCORES.length * 10) / 10; }
-  function trend(now, before) {
-    if (before == null) return '';
-    if (now > before) return '<b class="trend up" title="أعلى من الشهر اللي فات">↑</b>';
-    if (now < before) return '<b class="trend down" title="أقل من الشهر اللي فات">↓</b>';
-    return '<b class="trend same" title="نفس الشهر اللي فات">=</b>';
-  }
-  function reportHtml(r, prev) {
-    return '<div class="skills">' + SCORES.map(function (x) {
-      var v = r[x[0]] || 0;
-      return '<div class="skill"><span>' + x[1] + '</span><div class="bar"><i style="width:' + (v * 20) + '%"></i></div><em>' + v + '/5 ' + trend(v, prev ? prev[x[0]] : null) + '</em></div>';
-    }).join('') + '</div>' +
-      (r.strength ? '<div class="coach-note"><small>نقطة قوة</small>' + esc(r.strength) + '</div>' : '') +
-      (r.to_improve ? '<div class="coach-note"><small>محتاج يتحسن فيه</small>' + esc(r.to_improve) + '</div>' : '') +
-      (r.next_goal ? '<div class="coach-note"><small>هدف الشهر الجاي</small>' + esc(r.next_goal) + '</div>' : '');
-  }
   function kidSectionsHtml(p, data) {
     var g = p.groups, sp = subParts(p), t = iso(new Date()), month = t.slice(0, 7);
     // الحضور: كل حصص المجموعة المتسجّلة، مع حالة الابن في كل حصة
@@ -380,13 +362,7 @@
           : !viewing && x.s.date >= recent ? '<button type="button" class="pp-link att-ex-btn" data-pp-excuse="' + x.s.id + '|' + p.id + '">كان عنده عذر؟</button>' : '') : '';
         return '<li><span>' + DAYS[new Date(x.s.date + 'T00:00').getDay()] + ' ' + fmt(x.s.date) + ' · ' + t12(x.s.start_time) + ex + '</span><span class="st ' + n[1] + '">' + n[0] + '</span></li>';
       }).join('') + '</ul>' : '') + '</section>';
-    var reps = data.reports, latest = reps[0], prev = reps[1];
-    var rep = '<section class="kid-sec"><h3>التقرير الشهري</h3>' + (latest
-      ? '<p class="muted">' + monthLabel(latest.month) + ' · التقييم العام <b class="gold">' + avgOf(latest) + ' من 5</b> ' + trend(avgOf(latest), prev ? avgOf(prev) : null) + (prev ? ' <span class="muted">مقارنة بـ' + MONTHS[+prev.month.slice(5, 7) - 1] + '</span>' : '') + '</p>' + reportHtml(latest, prev) +
-        (reps.length > 1 ? '<details class="old-reports"><summary>التقارير السابقة (' + (reps.length - 1) + ')</summary>' + reps.slice(1).map(function (r, i) {
-          return '<details class="old-report"><summary>' + monthLabel(r.month) + ' · ' + avgOf(r) + ' من 5</summary>' + reportHtml(r, reps[i + 2]) + '</details>';
-        }).join('') + '</details>' : '')
-      : '<p class="muted">المدرب بيكتب التقرير آخر كل شهر، وهيظهر هنا أول ما ينشره.</p>') + '</section>';
+    var rep = window.AZM_EVAL.history(data.reports);
     var news = data.news.filter(function (n) { return !n.group_id || n.group_id === p.group_id; });
     var nw = '<section class="kid-sec kid-news"><h3>إعلانات الأكاديمية</h3>' + (news.length ? '<ul class="news">' + news.slice(0, 8).map(function (n) {
       return '<li><b>' + esc(n.title) + '</b><p class="news-body">' + esc(n.body) + '</p><span>' + fmt(n.created_at.slice(0, 10)) + (n.group_id ? ' · لمجموعة ' + esc(g ? g.name : '') : ' · لكل الأكاديمية') + '</span></li>';
@@ -403,7 +379,7 @@
       return Promise.all([
         p.group_id ? sb.from('sessions').select('id, date, start_time, is_cancelled').eq('group_id', p.group_id).gte('date', iso(since)).lte('date', iso(new Date())).order('date', { ascending: false }) : Promise.resolve({ data: [] }),
         sb.from('attendance').select('session_id, status, excuse').eq('player_id', id),
-        sb.from('monthly_reports').select('id, month, ball, pass, shot, fitness, discipline, strength, to_improve, next_goal, published_at').eq('player_id', id).eq('status', 'published').order('month', { ascending: false }),
+        sb.from('player_evaluations').select(window.AZM_EVAL.FIELDS).eq('player_id', id).eq('status', 'published').order('published_at', { ascending: false }),
         sb.from('announcements').select('id, title, body, group_id, created_at').order('created_at', { ascending: false }).limit(20)
       ]).then(function (q) {
         for (var i = 0; i < q.length; i++) if (q[i].error) throw q[i].error;
