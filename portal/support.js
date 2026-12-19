@@ -288,7 +288,7 @@
       setProblemCount(list.length, pending);
       const stat = (go, label, value, tone) => '<button class="support-stat' + (tone ? ' tone-' + tone : '') + '" type="button" data-go="' + go + '"><span>' + label + '</span><b>' + value + '</b></button>';
       const urgent = list.filter(it => it.level === 'high').length;
-      body.innerHTML = '<ntf-card></ntf-card>' + (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
+      body.innerHTML = '<ntf-card></ntf-card><button type="button" class="ntf-cta" data-ntf-open="center">' + (window.AZM_NOTIFY?.SEND || '') + '<span><b>إرسال تنبيه</b><small>للمشتركين أو الطاقم، يوصل على جوالهم</small></span>' + icons.chev + '</button>' + (failed ? '<p class="form-error">تعذّر فحص جزء من البيانات. جرّب «تحديث».</p>' : '') +
         '<h3 class="sup-h">يحتاج إلى إجراء</h3><div class="support-stats sup-todo">' +
         stat('registration:pending', 'طلبات بانتظار التفعيل', n(0), n(0) ? 'warn' : '') +
         stat('registration:waiting', 'طلبات لم يسجّل بها وليّ الأمر', n(1), n(1) ? 'info' : '') +

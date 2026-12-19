@@ -140,7 +140,16 @@ ntf-inbox > .ntf-h:first-child { margin-top: 4px; }
 .ntf-bar .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .ntf-bar svg { width: 18px; height: 18px; }
 
+/* زر الإرسال في أول رئيسية الدعم على الجوال (الكمبيوتر عنده الزر في الشريط العلوي) */
+.ntf-cta { display: none; }
 @media (max-width: 850px) {
+  .ntf-cta { width: 100%; min-height: 68px; display: flex; align-items: center; gap: 14px; margin-bottom: 16px; padding: 12px 18px; border: 0; border-radius: 18px; background: var(--gold); color: #0b1712; font-family: var(--font); text-align: start; cursor: pointer; }
+  .ntf-cta svg { flex: none; width: 24px; height: 24px; }
+  .ntf-cta svg:last-child { width: 18px; height: 18px; }
+  .ntf-cta span { flex: 1; min-width: 0; }
+  .ntf-cta b { display: block; font-size: 16px; line-height: 1.5; }
+  .ntf-cta small { font-size: 12.5px; }
+  .ntf-cta:active { filter: brightness(.93); }
   .ntf-sheet { width: 100%; max-height: 88dvh; margin: auto 0 0; border: 0; border-radius: 24px 24px 0 0; }
   .ntf-sheet.full { height: 100dvh; max-height: 100dvh; border-radius: 0; }
   .ntf-sheet.full > header { min-height: calc(58px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
