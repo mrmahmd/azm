@@ -85,7 +85,13 @@ self.addEventListener('fetch', event => {
 
 /* ---------- التنبيهات: توصل والتطبيق مقفول ----------
    المحتوى ييجي مشفّر من خدمة عزم، والضغط يفتح الشاشة المقصودة. */
-const ICON = '/assets/app/' + (SCOPE === '/staff/' ? 'staff' : 'portal') + '-192.png';
+const icon = app => '/assets/app/' + (app || (SCOPE === '/staff/' ? 'staff' : 'portal')) + '-192.png';
+// إيصال إن التنبيه اتعرض على الجوال، علشان الدعم يعرف مين وصله فعلًا. المفتاح عام زي portal/config.js
+const API = 'https://jotfyhrefhwizqmeymuo.supabase.co/rest/v1/rpc/push_shown', KEY = 'sb_publishable_gZqTYRHr82jw9ZcQ_LIzFw_IHO80x86';
+function shown(data) {
+  if (!data.n || !data.d) return null;
+  return fetch(API, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_n: data.n, p_d: data.d }) }).catch(() => {});
+}
 function target(data) {
   const q = new URLSearchParams();
   for (const key of ['go', 'kid', 'n']) if (data[key]) q.set(key, data[key]);
@@ -96,11 +102,12 @@ self.addEventListener('push', event => {
   try { data = event.data.json(); } catch (e) { /* تنبيه من غير محتوى: نعرض الافتراضي */ }
   event.waitUntil((async () => {
     await self.registration.showNotification(data.title || 'أكاديمية عزم', {
-      body: data.body || 'فيه جديد في حسابك. اضغط لفتح التطبيق.', icon: ICON, badge: '/assets/app/badge-96.png',
-      tag: data.n || 'azm', dir: 'rtl', lang: 'ar', vibrate: [80, 40, 80], data
+      body: data.body || 'فيه جديد في حسابك. اضغط لفتح التطبيق.', icon: icon(data.as === 'portal' && 'portal'), badge: '/assets/app/badge-96.png',
+      tag: data.n || 'azm', renotify: true, dir: 'rtl', lang: 'ar', vibrate: [80, 40, 80], data
     });
     if (navigator.setAppBadge) await navigator.setAppBadge().catch(() => {});
     for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage({ azm: 'push' });
+    await shown(data);
   })());
 });
 self.addEventListener('notificationclick', event => {

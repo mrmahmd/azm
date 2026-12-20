@@ -8,7 +8,7 @@
   const first = n => String(n || '').trim().split(/\s+/)[0] || '';
   const ROLE = { coach: 'مدرب', super_admin: 'مشرف', support: 'دعم فني', parent: 'ولي أمر' };
   const STATES = { ready: 'فعّلوا التنبيهات', silent: 'ثبّتوا بدون تنبيهات', browser: 'من المتصفح', absent: 'لم يظهروا بعد' };
-  const TITLE = '🎉 أهلًا بك في تطبيق عزم';
+  const TITLE = '🎉 أهلًا بك في أكاديمية عزم';
   const BODY = {
     parents: 'أهلًا {الاسم}! التنبيهات شغالة عندك، وكل جديد عن التمارين والتقييمات هيوصلك هنا.',
     staff: 'أهلًا {الاسم}! التنبيهات شغالة عندك، وكل جديد يخص شغلك في الأكاديمية هيوصلك هنا.'
@@ -35,6 +35,7 @@
     async function rpc(name, args) { const { data, error } = await sb.rpc(name, args); if (error) throw error; return data; }
     const mine = g => people.filter(p => (p.role === 'parent') === (g === 'parents'));
     const canWelcome = p => p.push_since && !p.welcomed_at && p.id !== profile.id;
+    const canRepeat = p => !p.welcome_shown && Date.now() - new Date(p.welcome_try || p.welcomed_at) > 10 * 6e4; // نفس مهلة السيرفر
     const filter = () => STATES[current.filter] ? current.filter : 'all';
 
     function follow(p) {
@@ -42,13 +43,13 @@
       if (p.push_since) out.push('فعّل التنبيهات ' + day(p.push_since) + (p.installed_at ? '' : ' · من المتصفح'));
       else if (p.installed_at) out.push('آخر فتح للتطبيق ' + day(p.installed_at));
       else if (p.seen_at) out.push('آخر دخول من المتصفح ' + day(p.seen_at));
-      if (p.welcomed_at) out.push('رحّبنا به ' + day(p.welcomed_at) + (p.welcome_seen ? ' وشاهد الرسالة' : ''));
+      if (p.welcomed_at) out.push('رحّبنا به ' + day(p.welcomed_at) + (p.welcome_shown ? ' · وصل جواله' : p.push_since ? ' · لم يتأكد وصوله للجوال' : '') + (p.welcome_seen ? ' · شاهد الرسالة' : ''));
       else if (!p.push_since && p.invited_at) out.push('آخر دعوة واتساب ' + day(p.invited_at) + (p.invites > 1 ? ' (عدد الدعوات: ' + p.invites + ')' : ''));
       return out.join('<br>');
     }
     function action(p) {
       if (p.id === profile.id) return '';
-      if (p.push_since) return p.welcomed_at ? '<span class="apps-done">تم الترحيب ✓</span>' : '<button type="button" class="btn btn-gold btn-sm" data-apps-welcome="' + esc(p.id) + '">رحّب به</button>';
+      if (p.push_since) return p.welcomed_at ? (canRepeat(p) ? '<button type="button" class="btn btn-ghost btn-sm" data-apps-again="' + esc(p.id) + '">أعد الإرسال</button>' : '<span class="apps-done">تم الترحيب ✓</span>') : '<button type="button" class="btn btn-gold btn-sm" data-apps-welcome="' + esc(p.id) + '">رحّب به</button>';
       const mobile = mobileOf(p);
       return mobile ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" data-apps-invite="' + esc(p.id) + '" href="' + esc(waLink(mobile, inviteText(p))) + '">' + (p.invited_at ? 'ذكّره' : 'ادعُه') + '</a>'
         : '<span class="apps-done">لا يوجد جوال</span>';
@@ -100,7 +101,7 @@
       const names = to.slice(0, 4).map(p => p.name).join('، ') + (to.length > 4 ? ' و' + persons(to.length - 4) + ' غيرهم' : ''), staff = group === 'staff';
       showDialog('رسالة الترحيب', '<div class="support-form apps-form"><p>إلى <b>' + esc(names) + '</b></p>' +
         '<label>العنوان<input data-apps-title maxlength="80" value="' + esc(TITLE) + '"></label><label>الرسالة<textarea data-apps-body maxlength="200" rows="4">' + esc(BODY[group]) + '</textarea></label>' +
-        '<p class="muted">{الاسم} تتحوّل إلى الاسم الأول لكل شخص، ورسالة الترحيب تصل لكل شخص مرة واحدة فقط.</p>' +
+        '<p class="muted">{الاسم} تتحوّل إلى الاسم الأول لكل شخص، ورسالة الترحيب تصل لكل شخص مرة واحدة. ومن كان فاتح التطبيق الآن يصله التنبيه بعد 5 دقائق، ليظهر على الجوال.</p>' +
         '<div class="ntf-phone" aria-hidden="true"><div><img src="../assets/app/' + (staff ? 'staff' : 'portal') + '-192.png" alt=""><span><small>' + (staff ? 'عزم – الطاقم' : 'أكاديمية عزم') + ' · الآن</small><b></b><p></p></span></div></div>' +
         '<p class="form-error" role="alert"></p><button type="button" class="btn btn-gold btn-block" data-apps-send>أرسل إلى ' + persons(to.length) + '</button></div>');
       preview(dialog.querySelector('.apps-form'));
@@ -127,6 +128,13 @@
       }
       reload();
     }
+    async function again(button) {
+      if (button.disabled) return;
+      button.disabled = true;
+      try { toast(await rpc('app_welcome_again', { p_user: button.dataset.appsAgain }) ? 'أُعيد إرسال الترحيب إلى جواله' : 'لم يُرسل: وصل من قبل أو أُرسل منذ قليل'); }
+      catch (e) { console.error(e); button.disabled = false; toast('تعذّر الإرسال. راجع الاتصال وحاول مرة أخرى'); return; }
+      reload();
+    }
     function reload() { return rpc('app_people').then(rows => { people = rows || []; paint(); }, e => console.warn('apps', e)); }
 
     // كارت الرئيسية
@@ -143,6 +151,7 @@
       const d = button.dataset;
       if (d.appsGroup) { group = d.appsGroup; current.filter = ''; paint(); return true; }
       if (d.appsWelcome) { compose(d.appsWelcome === 'new' ? mine(group).map(p => p.id) : [d.appsWelcome], dialog); return true; }
+      if (d.appsAgain) { again(button); return true; }
       if ('appsSend' in d) { send(button, dialog); return true; }
       return false;
     }
