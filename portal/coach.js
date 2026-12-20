@@ -11,7 +11,7 @@
   const APP_TABS = [['home', 'الرئيسية'], ['attendance', 'الحضور'], ['reports', 'التقييم'], ['players', 'المشتركون']];
   const SECTIONS = [
     ['home', 'الرئيسية', '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
-    ['alerts', 'التنبيهات', '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'],
+    ['alerts', 'التنبيهات والرسائل', '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'],
     ['new', 'المشتركون الجدد', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M18 8v6M15 11h6"/>'],
     ['players', 'المشتركون', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5c2.6.1 4.6 1.8 5.3 4.5"/>'],
     ['attendance', 'الحضور', '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8.5 14.5l2.5 2.5 4.5-5"/>'],
@@ -125,7 +125,8 @@
       ]);
       // إدارة لاعبين الأكاديمية كلها (شادي، إعداد player_managers): القائمة من دالة بتشوف كل المجموعات
       const canManage = !manageSet.error && manageSet.data === true;
-      const manage = canManage ? await sb.rpc('manage_players') : null;
+      const [manage, absences] = canManage ? await Promise.all([sb.rpc('manage_players'), sb.rpc('manage_absences')]) : [null, null];
+      if (absences && absences.error) console.error(absences.error);
       if (manage && manage.error) console.error(manage.error);
       if (uniforms.error) console.error(uniforms.error);
       if (reports.error) console.error(reports.error);
@@ -168,6 +169,7 @@
         canRegister: isSupport || !(regSet.data && Array.isArray(regSet.data.value)) || regSet.data.value.includes(profile.id), players: players.data, playerMap, kidNames, items,
         canViewExpenses: Array.isArray(expenseSet.data?.value) && expenseSet.data.value.includes(profile.id),
         sessions: mySessions, evals: reports.error ? [] : reports.data, evalsOff: Boolean(reports.error), news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data,
+        absences: absences && !absences.error ? absences.data || [] : [],
         canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [],
         uniformPrice: Number(priceSet && !priceSet.error && priceSet.data ? priceSet.data.value : 99) || 99 };
     }
@@ -241,6 +243,7 @@
         add(p.left < 0 ? 'high' : 'mid', p.left < 0 ? 'اشتراك ' + p.full_name + ' انتهى منذ ' + (-p.left) + ' يوم' : p.left === 0 ? 'اشتراك ' + p.full_name + ' ينتهي اليوم' : 'اشتراك ' + p.full_name + ' ينتهي بعد ' + p.left + ' يوم',
           'آخر اشتراك ينتهي ' + U.fmt(p.last.end_date) + '. لو ولي الأمر جدّد سجّل التجديد.',
           [{ label: 'تجديد', run: () => renewModal(p), primary: true },
+           followUp(p.id, 'renew'),
            canWa(waPlayer(p.id)) && canRenewMsg(waPlayer(p.id)) ? { label: 'تذكير واتساب', wa: true, run: () => waMenu(p.id, 'renew') } : null]);
       }
       // الحضور: حصص فاتت من غير تسجيل، وأعذار أولياء الأمور، والغياب المتكرر
@@ -263,7 +266,7 @@
         const phone = p.parent?.phone || p.parent?.username;
         const msg = 'أهلًا ' + (p.parent?.full_name || '') + '،\nمعك أكاديمية عزم. حبّينا نطمّن على ' + p.full_name.split(' ')[0] + '، لاحظنا غيابه آخر حصتين (' + dayName(last2[1].date) + ' و' + dayName(last2[0].date) + '). نتمنى يكون بخير 🌟\nلو فيه عذر تقدر تكتبه من حسابك: ' + U.PORTAL_URL;
         add('mid', p.full_name + ' غاب آخر حصتين', 'غاب ' + dayName(last2[1].date) + ' و' + dayName(last2[0].date) + '. ' + (canSend() ? 'تواصل مع وليّ الأمر للاطمئنان عليه.' : 'الدعم الفني يتابع مع وليّ الأمر.'),
-          [wa(phone, msg) ? { label: 'واتساب', href: wa(phone, msg) } : null]);
+          [followUp(p.id, 'absent'), wa(phone, msg) ? { label: 'واتساب', href: wa(phone, msg) } : null]);
       }
       const due = E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due) : [];
       if (due.length) add('mid', due.length === 1 ? due[0].full_name + ' يحتاج إلى تقييم مبدئي' : due.length + ' لاعبين يحتاجون إلى تقييم مبدئي',
@@ -275,22 +278,22 @@
 
     /* ---------- الهيكل ---------- */
     function shell(body) {
-      const d = st.data, nAlerts = d ? alerts(d).filter(a => a.level !== 'low').length + (window.AZM_NOTIFY?.unread() || 0) : 0;
+      const d = st.data;
       if (st.section === 'home' && d) body = '<ntf-card></ntf-card>' + body;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
       const shown = SECTIONS.filter(([key]) => key !== 'manage' || d?.canManage);
-      const count = key => key === 'alerts' ? nAlerts : key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : key === 'reports' && d && E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due).length : 0;
+      const count = key => key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : key === 'reports' && d && E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due).length : 0;
       const name = (key, label) => key === 'payments' && d?.canViewExpenses ? 'المالية' : label;
       const here = st.section === 'expenses' || st.section === 'custody' ? 'payments' : st.section;
       const nav = shown.map(([key, label, path]) => {
         const n = count(key), active = here === key, title = name(key, label);
-        return '<a href="#" data-coach-section="' + key + '"' + (active ? ' class="on" aria-current="page"' : '') + '>' + icon(path) + '<span>' + title + (n ? ' <em class="count">' + n + '</em>' : '') + '</span></a>';
+        return '<a href="#" data-coach-section="' + key + '"' + (active ? ' class="on" aria-current="page"' : '') + '>' + icon(path) + '<span>' + title + (n ? ' <em class="count">' + n + '</em>' : '') + (key === 'alerts' ? '<ntf-count></ntf-count>' : '') + '</span></a>';
       }).join('') + (d?.myKids?.length ? '<a href="#" data-my-kids>' + icon(KIDS_ICON) + '<span>أبنائي</span></a>' : '') + (isSupport ? '<button type="button" class="btn btn-ghost btn-sm" data-support-home>لوحة الدعم الفني</button>' : '');
       let appBar = '', appTabs = '';
       if (UI) {
         const rest = shown.filter(([key]) => key !== 'alerts' && !APP_TABS.some(t => t[0] === key)), inTabs = APP_TABS.some(t => t[0] === here), cur = shown.find(([key]) => key === here);
         appBar = UI.bar({ title: cur ? name(cur[0], cur[1]) : 'المزيد', back: inTabs || here === 'more' ? '' : 'data-coach-section="' + (here === 'alerts' ? 'home' : 'more') + '"', refresh: 'data-coach-refresh',
-          extra: here === 'alerts' ? '' : '<button type="button" class="app-bell" data-coach-section="alerts" aria-label="التنبيهات' + (nAlerts ? '، ' + nAlerts : '') + '">' + icon(shown.find(s => s[0] === 'alerts')[2]) + (nAlerts ? '<em>' + nAlerts + '</em>' : '') + '</button>' });
+          extra: here === 'alerts' ? '' : '<button type="button" class="app-bell" data-coach-section="alerts" aria-label="التنبيهات والرسائل">' + icon(shown.find(s => s[0] === 'alerts')[2]) + '<ntf-count></ntf-count></button>' });
         appTabs = UI.tabs({ attr: 'data-coach-section', current: inTabs ? here : here === 'alerts' ? 'home' : 'more',
           items: APP_TABS.map(([key, label]) => [key, label, icon(shown.find(s => s[0] === key)[2]), count(key)]).concat([['more', 'المزيد', UI.icons.more, count('new') + count('uniforms')]]) });
         if (here === 'more') body = UI.more({ name: profile.full_name, role: (U.ROLE_NAMES[profile.role] || '') + ' · ' + profile.username, attr: 'data-coach-section',
@@ -302,7 +305,7 @@
         '<div class="prow-actions"><button class="btn btn-ghost btn-sm" type="button" data-coach-refresh>تحديث</button><button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' + body + '</main>' + appTabs + '</div>';
     }
     function actionsHtml(actions, prefix) {
-      return actions.map((a, j) => a.href ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + esc(a.href) + '">' + esc(a.label) + '</a>'
+      return actions.map((a, j) => a.html ? a.html : a.href ? '<a class="btn btn-wa btn-sm" target="_blank" rel="noopener" href="' + esc(a.href) + '">' + esc(a.label) + '</a>'
         : '<button type="button" class="btn ' + (a.primary ? 'btn-gold' : a.wa ? 'btn-wa' : 'btn-ghost') + ' btn-sm" data-coach-fix="' + prefix + '-' + j + '">' + esc(a.label) + '</button>').join('');
     }
     let fixes = [];
@@ -312,7 +315,7 @@
       const shown = limit ? list.slice(0, limit) : list;
       return shown.length ? '<div class="c-list">' + shown.map((a, i) => '<article class="c-card c-' + a.level + '"><div class="c-head">' + badge(lvl[a.level][0], lvl[a.level][1]) + '<h3>' + esc(a.title) + '</h3></div><p class="muted">' + esc(a.detail) + '</p>' +
         (a.actions.length ? '<div class="prow-actions">' + actionsHtml(a.actions, i) + '</div>' : '') + '</article>').join('') + '</div>'
-        : '<p class="empty">لا توجد تنبيهات حاليًا 👌</p>';
+        : '<p class="empty">لا توجد مهام حاليًا 👌</p>';
     }
 
     /* ---------- الأقسام ---------- */
@@ -325,23 +328,66 @@
       return '<h2 class="page-title">أهلًا ' + esc((profile.full_name || '').split(' ')[0]) + '</h2>' +
         '<div class="kpis coach-kpis">' +
         '<div class="kpi" style="--c:var(--green)"><b>' + active + '</b><span>مشترك نشط</span></div>' +
-        '<div class="kpi" style="--c:var(--gold)"><b>' + list.filter(a => a.level !== 'low').length + '</b><span>تنبيه يحتاج إلى إجراء</span></div>' +
+        '<div class="kpi" style="--c:var(--gold)"><b>' + list.filter(a => a.level !== 'low').length + '</b><span>مهمة تحتاج إلى إجراء</span></div>' +
         '<div class="kpi" style="--c:var(--yellow)"><b>' + soon + '</b><span>اشتراك ينتهي خلال 7 أيام</span></div>' +
         '<div class="kpi" style="--c:var(--blue)"><b>' + d.orders.filter(o => o.status === 'available').length + '</b><span>طلب بانتظار تسجيل وليّ الأمر</span></div></div>' +
-        '<div class="prow-actions" style="margin-bottom:18px">' + (d.canRegister ? '<button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك جديد</button>' : '') + '<button type="button" class="btn btn-ghost" data-coach-section="alerts">كل التنبيهات</button></div>' +
+        '<div class="prow-actions" style="margin-bottom:18px">' + (d.canRegister ? '<button type="button" class="btn btn-gold" data-coach-add>+ إضافة مشترك جديد</button>' : '') + '<button type="button" class="btn btn-ghost" data-coach-section="alerts" data-ntf-show="todo">كل المهام</button></div>' +
         '<section class="c-block"><h3>حصص اليوم</h3>' + (sessions.length ? '<ul class="c-sessions">' + sessions.map(({ g, s }) =>
           '<li><b>' + esc(g.name) + '</b><span>' + U.t12(s.start_time) + ' إلى ' + U.t12(s.end_time) + '</span><span class="muted">' + d.players.filter(p => p.group_id === g.id && (p.state === 'active' || p.state === 'soon')).length + ' لاعب</span>' +
           '<button type="button" class="btn btn-gold btn-sm" data-coach-att="' + g.id + '|' + t + '|' + s.start_time + '">' + (sessionOf(g.id, t, s.start_time) ? 'تعديل الحضور' : 'تسجيل الحضور') + '</button></li>').join('') + '</ul>'
           : '<p class="empty">لا توجد حصص اليوم.</p>') + '</section>' + reportBanner(d) +
-        '<section class="c-block"><h3>أهم التنبيهات</h3>' + alertList(list, 3) + '</section>';
+        '<section class="c-block"><h3>أهم المهام</h3>' + alertList(list, 3) + '</section>';
     }
-    // إرسال تنبيه لجوالات المشتركين (للمسؤول عن اللاعبين) وإعدادات تنبيهاته هو
-    function ntfBar() {
-      const N = window.AZM_NOTIFY; if (!N) return '';
-      return '<ntf-card></ntf-card><div class="ntf-bar"><button type="button" class="btn btn-gold" data-ntf-open="center">' + N.SEND + 'إرسال تنبيه</button><button type="button" class="btn btn-ghost" data-ntf-open="settings">إعدادات تنبيهاتي</button></div>';
+    /* ---------- «المتابعة» (لشادي والدعم): تنبيه جاهز على جوال ولي الأمر للي اشتراكه بيخلص أو ابنه غاب ---------- */
+    const absenceOf = id => (st.data?.absences || []).find(a => a.player === id);
+    // اشتراكه يخلص خلال 7 أيام، أو خلص من أسبوعين أو أقل ولم يجدد
+    const renewSoon = p => p.status === 'active' && !!p.last && !p.last.is_free && (p.state === 'soon' || (p.state === 'expired' && p.left >= -14));
+    const hasAccount = p => p.parent?.status === 'active';
+    function renewNote(p) {
+      const end = dayName(p.last.end_date);
+      return { kind: 'renew', go: 'subscription', marks: ['renew:' + remindKey(p)], ids: [p.id],
+        title: p.left < 0 ? '⏳ اشتراك {اللاعب} خلص' : p.left === 0 ? '⏳ آخر يوم في اشتراك {اللاعب}' : '⏳ اشتراك {اللاعب} قرّب يخلص',
+        body: p.left < 0 ? 'انتهى ' + end + '. جدّد علشان يرجع يكمّل التمرين مع مجموعته.' : 'ينتهي ' + (p.left === 0 ? 'النهارده' : end) + '. جدّد دلوقتي علشان مكانه في المجموعة يفضل محجوز.' };
+    }
+    function absentNote(p) {
+      const a = absenceOf(p.id);
+      return { kind: 'absent', go: 'alerts', marks: ['absent:' + p.id + ':' + a.date], ids: [p.id], title: '💚 افتقدنا {اللاعب} في التمرين',
+        body: (a.missed > 1 ? 'غاب آخر ' + sessionsLabel(a.missed) : 'غاب عن تمرين ' + dayName(a.date)) + '. نتمنى يكون بخير، ولو فيه عذر ابعته من التطبيق.' };
+    }
+    // اللاعب المباشر ولي أمره من غير حساب: التنبيه مش هيوصله، والواتساب هو البديل
+    function followUp(id, kind) {
+      if (!window.AZM_NOTIFY || !canSend() || preview) return null;
+      const p = waPlayer(id);
+      if (!p || p.is_mine || !hasAccount(p) || !(kind === 'absent' ? absenceOf(id) : renewSoon(p))) return null;
+      return { html: window.AZM_NOTIFY.quick(kind === 'absent' ? absentNote(p) : renewNote(p)) };
+    }
+    function followRows(d) {
+      const rows = manageRows(d).filter(p => p.status === 'active' && !p.is_mine);
+      return { renew: rows.filter(renewSoon).sort((a, b) => a.left - b.left), absent: d.absences.map(a => rows.find(p => p.id === a.player)).filter(Boolean) };
+    }
+    function followHtml({ renew, absent }) {
+      const days = n => n === 1 ? 'يوم' : n === 2 ? 'يومين' : n + (n <= 10 ? ' أيام' : ' يوم');
+      const line = (p, kind, tag) => '<li><div><b>' + esc(p.full_name) + '</b>' + tag + '<p>' + esc((p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة') + (hasAccount(p) ? '' : ' · ولي الأمر بدون حساب، ابعت له واتساب')) + '</p></div><div class="prow-actions">' +
+        (followUp(p.id, kind)?.html || '') + (canWa(p) ? '<button type="button" class="btn btn-wa btn-sm" data-wa-player="' + p.id + '" data-wa-open="' + kind + '">واتساب</button>' : '') + '</div></li>';
+      const bulk = (list, note, text) => {
+        const reach = list.filter(hasAccount);
+        return reach.length < 2 || preview ? '' : window.AZM_NOTIFY.quick(Object.assign({ all: true, ids: reach.map(p => p.id), marks: reach.map(p => note(p).marks[0]) }, text));
+      };
+      const block = (title, list, all, rows, empty) => '<section class="ntf-follow"><header><h3>' + title + ' <small>' + list.length + '</small></h3>' + all + '</header>' + (list.length ? '<ul>' + rows.join('') + '</ul>' : '<p class="empty">' + empty + '</p>') + '</section>';
+      return block('اشتراكهم قرّب يخلص', renew,
+          bulk(renew, renewNote, { kind: 'renew', go: 'subscription', title: '⏳ تجديد اشتراك {اللاعب}', body: 'معاد تجديد الاشتراك وصل. جدّد دلوقتي علشان المكان في المجموعة يفضل محجوز.' }),
+          renew.map(p => line(p, 'renew', p.left < 0 ? badge('خلص من ' + days(-p.left), 'bad') : badge(p.left === 0 ? 'آخر يوم' : 'باقي ' + days(p.left), 'warn'))), 'مفيش اشتراكات قرّبت تخلص 👌') +
+        block('غابوا عن آخر تمرين', absent,
+          bulk(absent, absentNote, { kind: 'absent', go: 'alerts', title: '💚 افتقدنا {اللاعب} في التمرين', body: 'نتمنى يكون كل شيء بخير. لو فيه عذر ابعته من التطبيق، ومستنيينكم التمرين الجاي!' }),
+          absent.map(p => { const a = absenceOf(p.id); return line(p, 'absent', badge(a.missed > 1 ? 'غاب ' + sessionsLabel(a.missed) + ' ورا بعض' : 'غاب ' + dayName(a.date), a.missed > 1 ? 'bad' : 'warn')); }), 'مفيش غياب من غير عذر 👌') +
+        '<p class="ntf-hint">المنصة بتنبّه ولي الأمر لوحدها بعد تسجيل الغياب، وقبل نهاية الاشتراك بـ 3 أيام. الأزرار دي لتذكير زيادة منك.</p>';
     }
     function viewAlerts(d) {
-      return '<h2 class="page-title">التنبيهات</h2>' + ntfBar() + '<ntf-inbox title="رسائل ليك"></ntf-inbox><p class="muted app-intro" style="margin-block:14px">كل ما ينبغي إنجازه، وبجانب كل تنبيه زر المعالجة.</p>' + alertList(alerts(d));
+      const list = alerts(d), todo = alertList(list);
+      if (!window.AZM_NOTIFY) return '<h2 class="page-title">المهام</h2>' + todo;
+      const before = [['todo', 'المهام', list.filter(a => a.level !== 'low').length, todo]];
+      if (canSend() && d.manage) { const f = followRows(d); before.push(['follow', 'المتابعة', f.renew.length + f.absent.length, followHtml(f)]); }
+      return window.AZM_NOTIFY.page({ before });
     }
     function viewNew(d) {
       const filters = [['all', 'الكل'], ['available', 'بانتظار التسجيل'], ['pending', 'بانتظار التفعيل'], ['group', 'ناقص المجموعة'], ['live', 'ساري']];
@@ -1251,6 +1297,8 @@
     function waTemplates(p) {
       const kid = p.full_name.split(' ')[0], hello = 'السلام عليكم ' + (p.parent?.full_name || '') + '،\nمعك ' + sender() + ' من أكاديمية عزم لكرة القدم ⚽\n\n';
       const g = st.data.allGroups.find(x => x.id === p.group_id), list = [];
+      const away = absenceOf(p.id);
+      if (away) list.push(['absent', 'اطمئنان على الغياب', hello + 'حبّينا نطمّن على ' + kid + '، لاحظنا غيابه ' + (away.missed > 1 ? 'آخر ' + sessionsLabel(away.missed) : 'عن حصة ' + dayName(away.date)) + '. نتمنى يكون بخير 🌟' + (hasAccount(p) ? '\nلو فيه عذر تقدر تكتبه من حسابك: https://' + U.PORTAL_URL : '')]);
       if (canRenewMsg(p)) list.push(['renew', 'تذكير بالتجديد', renewText(p)]);
       if (p.last && p.last.end_date >= today() && g) {
         const slots = U.slotsText(g.group_slots);
@@ -1283,12 +1331,12 @@
       if (!due.length) return '';
       const sent = remindedMap(), waiting = due.filter(p => !sent[remindKey(p)]).length;
       return '<section class="c-card c-high" style="margin-bottom:14px"><h3>📲 اشتراكات تحتاج تذكير بالتجديد <span class="muted">(' + due.length + (waiting < due.length ? ' · باقي ' + waiting : '') + ')</span></h3>' +
-        '<p class="muted">اضغط «تذكير بالتجديد» يفتح واتساب برسالة جاهزة باسمك لوليّ الأمر. اللي ينتهي خلال أسبوع أو انتهى من أقل من أسبوعين ولم يجدد.</p>' +
+        '<p class="muted">' + (canSend() ? '«تنبيه» يوصل على جوال وليّ الأمر من التطبيق، و«تذكير بالتجديد»' : 'اضغط «تذكير بالتجديد»') + ' يفتح واتساب برسالة جاهزة باسمك. اللي ينتهي خلال أسبوع أو انتهى من أقل من أسبوعين ولم يجدد.</p>' +
         due.map(p => {
           const tag = p.left < 0 ? badge('انتهى من ' + (-p.left) + ' يوم', 'bad') : badge(p.left === 0 ? 'ينتهي اليوم' : 'باقي ' + p.left + ' يوم', 'warn');
           return '<div class="prow" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)">' +
             '<div><b>' + esc(p.full_name) + '</b> ' + tag + '<p class="muted">' + esc(p.group_id ? groupLabel(p.group_id, true) : 'بدون مجموعة') + ' · ولي الأمر ' + esc(p.parent?.full_name || '—') + ' <span class="num">' + esc(p.parent.phone) + '</span></p></div>' +
-            remindBtn(p, sent[remindKey(p)]) + '</div>';
+            '<div class="prow-actions ntf-pair">' + (followUp(p.id, 'renew')?.html || '') + remindBtn(p, sent[remindKey(p)]) + '</div></div>';
         }).join('') + '</section>';
     }
     function viewManage(d) {
@@ -1333,6 +1381,8 @@
       else if (p.status === 'active' && s && s.end_date >= t) a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="freeze:' + p.id + '">تجميد الاشتراك</button>');
       if (p.status === 'archived') a.push('<button type="button" class="btn btn-gold btn-sm" data-manage="restore:' + p.id + '">استرجاع</button>');
       else a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="archive:' + p.id + '">أرشفة</button>');
+      const nudge = followUp(p.id, absenceOf(p.id) ? 'absent' : 'renew');
+      if (nudge) a.push(nudge.html);
       if (canWa(p)) a.push(waBtn(p.id));
       // is_mine ييجي من قاعدة البيانات بعد التحديث، وقبله الزر ما يظهرش
       if (!isSupport && p.direct && p.status !== 'archived' && typeof p.is_mine === 'boolean') a.push('<button type="button" class="btn btn-ghost btn-sm" data-manage="' + (p.is_mine ? 'unmine:' : 'mine:') + p.id + '">' + (p.is_mine ? 'إلغاء ربطه كابني' : 'هذا ابني') + '</button>');
@@ -1890,7 +1940,7 @@
         if (!id || entry) custodyModal(kind, entry);
         return;
       }
-      if (t.dataset.waPlayer) { waMenu(t.dataset.waPlayer); return; }
+      if (t.dataset.waPlayer) { waMenu(t.dataset.waPlayer, t.dataset.waOpen); return; }
       if (t.hasAttribute('data-my-kids')) { U.openMyKids(); return; }
       if (t.dataset.manage) {
         if (!d?.canManage || preview) return;

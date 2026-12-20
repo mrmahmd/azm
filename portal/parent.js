@@ -22,6 +22,7 @@
   const JERSEY = '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>';
   const SECTIONS = [
     ['home', 'الرئيسية', 'الرئيسية', '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'],
+    ['alerts', 'التنبيهات والرسائل', 'التنبيهات', '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'],
     ['schedule', 'مواعيد التدريب', 'المواعيد', '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M12 13v3l2 1"/>'],
     ['subscription', 'الاشتراك', 'الاشتراك', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'],
     ['uniform', 'الزي الرياضي', 'الزي', JERSEY],
@@ -46,7 +47,7 @@
     const UNIFORM_URL = C.uniformUrl || 'https://salla.sa/sorog/الزي-الرياضي-أكاديمية-عزم/p281073959';
     const SUPPORT_WA = C.supportWhatsapp || '966552019074';
     const shopKey = 'azm-uniform-shop-' + profile.id;
-    const valid = s => s === 'alerts' || SECTIONS.some(x => x[0] === s) ? s : 'home'; // «التنبيهات» شاشة في تطبيق الجوال بس
+    const valid = s => SECTIONS.some(x => x[0] === s) ? s : 'home';
     const st = { section: valid(section), kid: kid || null, d: null, day: null, pushed: false };
     let kidHtml = {}; // الحضور والتقارير المحمّلة لكل ابن، لحد التحديث الجاي
     const first = (profile.full_name || '').split(' ')[0];
@@ -173,13 +174,13 @@
       const need = st.d ? st.d.kids.filter(p => p.status === 'active' && (p.uState === 'none' || p.uState === 'rejected')).length : 0;
       const nAbs = st.d ? unseenAbsences().length : 0;
       return SECTIONS.map(([key, label, short, path]) => '<a href="#" data-pp-section="' + key + '"' + (st.section === key ? ' class="on" aria-current="page"' : '') + '>' + icon(path) +
-        '<span><span class="pp-long">' + label + '</span><span class="pp-short">' + short + '</span>' + (key === 'uniform' && need ? ' <em class="count">' + need + '</em>' : '') + (key === 'progress' && nAbs ? ' <em class="count bad">' + nAbs + '</em>' : '') + '</span></a>').join('');
+        '<span><span class="pp-long">' + label + '</span><span class="pp-short">' + short + '</span>' + (key === 'alerts' && !viewing ? '<ntf-count></ntf-count>' : '') + (key === 'uniform' && need ? ' <em class="count">' + need + '</em>' : '') + (key === 'progress' && nAbs ? ' <em class="count bad">' + nAbs + '</em>' : '') + '</span></a>').join('');
     }
     function frame(body) {
       shell.innerHTML = '<aside class="side"><div class="side-head"><img src="' + U.LOGO + '" alt=""><div><b>أكاديمية عزم</b><span>لوحة ولي الأمر</span></div></div><nav aria-label="أقسام لوحة ولي الأمر">' + navHtml() + '</nav>' +
         '<div class="pp-side-foot"><a class="btn btn-wa btn-sm btn-block" href="https://wa.me/' + esc(C.academyWhatsapp || '') + '" target="_blank" rel="noopener">تواصل مع الأكاديمية</a></div></aside>' +
         '<main class="main pp-main"><div class="topbar"><div class="who"><img src="' + U.LOGO + '" alt="أكاديمية عزم"><div><h1>' + esc(profile.full_name || '') + (staffKids ? '' : '<span class="role-badge">ولي الأمر</span>') + '</h1><p class="num">' + esc(profile.username || '') + '</p></div></div>' +
-        '<div class="prow-actions">' + (staffKids ? '<button class="btn btn-gold btn-sm" type="button" data-back-coach aria-label="رجوع للوحة المدرب">رجوع</button>' : '') + (viewing ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-ntf-open="inbox">التنبيهات<ntf-count></ntf-count></button>') + '<button class="btn btn-ghost btn-sm" type="button" data-pp-refresh>تحديث</button>' + (viewing || staffKids ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button>') + '</div></div>' +
+        '<div class="prow-actions">' + (staffKids ? '<button class="btn btn-gold btn-sm" type="button" data-back-coach aria-label="رجوع للوحة المدرب">رجوع</button>' : '') + '<button class="btn btn-ghost btn-sm" type="button" data-pp-refresh>تحديث</button>' + (viewing || staffKids ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button>') + '</div></div>' +
         '<div class="pp-body" aria-live="polite">' + body + '</div></main>';
     }
     /* ---------- شكل التطبيق على الجوال ----------
@@ -218,9 +219,8 @@
     async function render() {
       if (A.isApp()) return renderApp();
       shell.classList.remove('app-shell'); painted = null;
-      if (st.section === 'alerts') st.section = 'home';
       if (!st.d) { frame('<div class="loading pp-loading"><div><div class="spinner"></div>جاري التحميل…</div></div>'); try { await load(); } catch (e) { console.error(e); frame('<div class="pp-empty"><h2>تعذّر التحميل</h2><p class="muted">' + esc(U.friendly(e)) + '</p><button class="btn btn-gold" type="button" data-pp-refresh>حاول مرة ثانية</button></div>'); return; } }
-      const views = { home: viewHome, schedule: viewSchedule, subscription: viewSubscription, uniform: viewUniform, progress: viewProgress, account: viewAccount };
+      const views = { home: viewHome, alerts: viewAlerts, schedule: viewSchedule, subscription: viewSubscription, uniform: viewUniform, progress: viewProgress, account: viewAccount };
       frame(views[st.section]());
       if (st.section === 'progress') loadKid();
       if (st.section === 'account') bindAccount();
@@ -264,6 +264,13 @@
     function alertCards(list) {
       return list.map(([tone, title, text, act]) => '<article class="pp-alert pp-' + tone + '"><div><b>' + esc(title) + '</b>' + (text ? '<p>' + esc(text) + '</p>' : '') + '</div>' +
         (act ? '<button type="button" class="btn ' + (tone === 'gold' ? 'btn-gold' : 'btn-ghost') + ' btn-sm" data-pp-go="' + act[1] + '"' + (act[2] ? ' data-pp-kid="' + act[2] + '"' : '') + '>' + esc(act[0]) + '</button>' : '') + '</article>').join('');
+    }
+    // على الكمبيوتر. شكل الجوال في parent-app.js
+    function viewAlerts() {
+      const al = alertsList(), n = al.length + unseenAbsences().length + (st.d.notices || []).filter(x => kidOf(x.player_id)).length;
+      const todo = n ? '<div class="pp-alerts">' + noticeCards() + absenceCards() + alertCards(al) + '</div>' : '<div class="pp-empty"><h2>كله تمام</h2><p class="muted">مفيش حاجة محتاجة منك دلوقتي.</p></div>';
+      const news = st.d.news.length ? st.d.news.map(x => '<article class="pp-news" style="margin-bottom:10px"><b>' + esc(x.title) + '</b><p>' + esc(x.body) + '</p><span class="muted">' + U.fmt(x.created_at.slice(0, 10)) + '</span></article>').join('') : '<div class="pp-empty"><p class="muted">مفيش إعلانات دلوقتي.</p></div>';
+      return window.AZM_NOTIFY ? window.AZM_NOTIFY.page({ before: [['todo', 'المهم', n, todo]], after: [['news', 'الإعلانات', 0, news]] }) : todo + news;
     }
     function viewHome() {
       const kids = st.d.kids;

@@ -1,4 +1,4 @@
-/* تنبيهات عزم: التفعيل على الجهاز، صندوق الرسائل، وشاشة الإرسال للدعم الفني والكابتن المسؤول.
+/* تنبيهات عزم: التفعيل على الجهاز، صفحة «التنبيهات والرسائل»، وشاشة الإرسال للدعم الفني والكابتن المسؤول.
    لو النظام مش متشغّل لصاحب الحساب (push_state.on = false) كل أجزائه تفضل مخفية. */
 (function () {
   'use strict';
@@ -7,9 +7,11 @@
   const svg = path => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
   const BELL = svg('<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'), SEND = svg('<path d="M21 4L3 11l7 2.5L13 21z"/><path d="M21 4L10 13.5"/>');
   const CHEV = svg('<path d="M15 5l-7 7 7 7"/>'), BACK = svg('<path d="M9 5l7 7-7 7"/>'), X = svg('<path d="M6 6l12 12M18 6L6 18"/>');
+  const GEAR = svg('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'), MAIL = svg('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.5l8 6 8-6"/>');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const off = { on: false, can_send: false, muted: [], inbox: [] };
-  let sb = null, me = null, go = null, st = off, device = 'none', pending = null, dialog = null, view = null, busy = false, C = null, want = false;
+  const off = { on: false, can_send: false, muted: [], inbox: [], auto: [] };
+  let sb = null, me = null, go = null, st = off, device = 'none', pending = null, dialog = null, view = null, busy = false, C = null, toast = null;
+  let ready = false, checked = false; // الرسائل اتحمّلت، وحالة الجهاز اتعرفت
 
   const params = new URLSearchParams(location.search);
   if (params.has('go') || params.has('n')) {
@@ -23,7 +25,7 @@
   function when(iso) {
     const d = new Date(iso), mins = Math.round((Date.now() - d) / 6e4);
     if (mins >= 0 && mins < 1) return 'دلوقتي';
-    if (mins > 0 && mins < 60) return 'من ' + mins + ' دقيقة';
+    if (mins > 0 && mins < 60) return mins === 1 ? 'من دقيقة' : mins === 2 ? 'من دقيقتين' : 'من ' + mins + (mins < 11 ? ' دقايق' : ' دقيقة');
     const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
     return (days === 0 ? 'النهارده' : days === 1 ? 'إمبارح' : days === -1 ? 'بكرة' : dayFmt.format(d)) + ' ' + timeFmt.format(d);
   }
@@ -79,10 +81,11 @@
   }
 
   /* ---------- الحالة ---------- */
-  const unread = () => st.inbox.filter(m => !m.seen).length;
+  const listOf = kind => kind === 'msg' ? st.inbox : st.auto, fresh = new Set(); // fresh: اتقرت دلوقتي، فتفضل مميّزة لحد ما يسيب الصفحة
+  const unreadOf = kind => listOf(kind).filter(m => !m.seen).length, unread = () => unreadOf('msg') + unreadOf('auto');
   function paint() {
     root.classList.toggle('ntf-on', st.on); root.classList.toggle('ntf-send', st.on && st.can_send);
-    document.querySelectorAll('ntf-card, ntf-count, ntf-inbox').forEach(n => n.paint());
+    document.querySelectorAll('ntf-card, ntf-count, ntf-device, ntf-list, ntf-quick, ntf-page').forEach(n => n.paint());
     if (view && view !== 'center') render();
     if (!unread() && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
     window.dispatchEvent(new Event('azm-ntf'));
@@ -90,27 +93,26 @@
   async function refresh() {
     if (!sb) return;
     const owner = me;
-    try { const next = await rpc('push_state'); if (me !== owner) return; st = Object.assign({}, off, next); } catch (e) { st = off; }
-    paint();
-    if (want && st.on) { want = false; open('inbox'); } // التنبيه فتح التطبيق قبل ما الرسائل تتحمّل
+    try { const next = await rpc('push_state'); if (me !== owner) return; st = Object.assign({}, off, next); } catch (e) { if (me !== owner) return; if (!ready) st = off; } // النت فصل: نسيب اللي ظاهر
+    ready = true; paint();
     try { device = await checkDevice(); } catch (e) { console.warn('ntf', e); device = 'off'; }
-    if (me === owner) paint();
+    if (me === owner) { checked = true; paint(); }
   }
   function start(o) {
     const changed = !me || me.id !== o.profile.id;
-    sb = o.sb; me = o.profile; go = o.go;
-    if (changed) { st = off; device = 'none'; C = null; refresh(); }
+    sb = o.sb; me = o.profile; go = o.go; toast = o.toast;
+    if (changed) { st = off; device = 'none'; C = null; ready = checked = false; fresh.clear(); refresh(); }
     if (pending) { const p = pending; pending = null; setTimeout(() => follow(p), 0); }
   }
   // قبل الخروج: الجهاز ده ما يستقبلش تنبيهات الحساب بعد ما خرج منه
   async function stop() {
     if (device === 'on') try { await Promise.race([disable(false), new Promise(ok => setTimeout(ok, 2500))]); } catch (e) { console.warn('ntf', e); }
-    close(); me = sb = null; want = false; st = off; device = 'none'; paint();
+    close(); me = sb = null; st = off; device = 'none'; ready = checked = false; fresh.clear(); paint();
   }
   function follow(p) {
     if (p.n && /^[0-9a-f-]{36}$/.test(p.n)) { rpc('push_opened', { p_id: p.n }).then(refresh, () => {}); }
     close();
-    if (p.go === 'inbox' || !p.go || !go || go(p.go, p.kid || null) === false) { if (st.on) open('inbox'); else want = true; }
+    if (go && go(p.go || 'inbox', p.kid || null) === false) go('inbox'); // مفيش شاشة للتنبيه ده: صفحة الرسائل
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
     if (!e.data || !me) return;
@@ -130,12 +132,25 @@
       '<button type="button" class="btn btn-gold btn-sm" ' + (install ? 'data-pwa-install' : 'data-ntf-enable') + '>' + (install ? 'ثبّت التطبيق' : 'فعّل التنبيهات') + '</button></div>' +
       '<button type="button" class="ntf-x" data-ntf-later aria-label="إخفاء">' + X + '</button></section>';
   }
-  const ICON = { star: '⭐', match: '⚽', change: '🕒', place: '📍', renew: '⏳', uniform: '👕', order: '🔎', meeting: '🗓️', attend: '✅', evals: '📋', finance: '💰' };
+  const ICON = { star: '⭐', match: '⚽', change: '🕒', place: '📍', renew: '⏳', uniform: '👕', order: '🔎', meeting: '🗓️', attend: '✅', evals: '📋', finance: '💰', absent: '💚', absence: '💚', cancel: '🚫', evaluation: '🌟', subscription: '⏳', account: '✅', notice: '📣', news: '📣', reminder: '⚽' };
   // الأيقونة لو العنوان بيبدأ بإيموجي تبقى هي، وإلا من نوع الرسالة
   function face(m) { const e = /^(\p{Extended_Pictographic}\uFE0F?)\s*/u.exec(m.title); return { icon: e ? e[1] : ICON[m.kind] || BELL, title: e ? m.title.slice(e[0].length) : m.title }; }
-  function inboxHtml() {
-    if (!st.on || !st.inbox.length) return '';
-    return '<ul class="ntf-list">' + st.inbox.map(m => { const f = face(m); return '<li><button type="button" class="ntf-row' + (m.seen ? '' : ' new') + '" data-ntf-read="' + esc(m.id) + '"><i>' + f.icon + '</i><span><b>' + esc(f.title) + '</b><p>' + esc(m.body) + '</p><small>' + (m.by ? esc(m.by) + ' · ' : '') + when(m.at) + '</small></span></button></li>'; }).join('') + '</ul>';
+  // الصفوف بتتجمّع بالأيام، واللي له شاشة بيتفتح بالضغط
+  const PLACE = { schedule: 'المواعيد', progress: 'الحضور والتقييم', subscription: 'الاشتراك', uniform: 'الزي', alerts: 'التفاصيل', attendance: 'تسجيل الحضور', reports: 'التقييمات', uniforms: 'الزي', registration: 'طلبات التسجيل', problems: 'المشاكل', finance: 'المالية', players: 'اللاعبين' };
+  function rowHtml(m) {
+    const f = face(m), place = PLACE[m.go], tag = place ? 'button' : 'div';
+    return '<li><' + tag + (place ? ' type="button" data-ntf-read="' + esc(m.id) + '"' : '') + ' class="ntf-row' + (m.seen && !fresh.has(m.id) ? '' : ' new') + '"><i>' + f.icon + '</i><span><b>' + esc(f.title) + '</b><p>' + esc(m.body) + '</p><small>' + (m.by ? esc(m.by) + ' · ' : '') + when(m.at) + '</small>' +
+      (place ? '<u>' + place + CHEV + '</u>' : '') + '</span></' + tag + '></li>';
+  }
+  function listHtml(kind) {
+    const list = listOf(kind), msg = kind === 'msg';
+    if (!ready) return '<div class="ntf-skel" aria-hidden="true"><i></i><i></i><i></i></div>';
+    if (!st.on) return '<div class="ntf-empty">' + BELL + '<b>تعذّر تحميل التنبيهات</b><p>راجع النت واضغط «تحديث».</p></div>';
+    if (!list.length) return '<div class="ntf-empty">' + (msg ? MAIL : BELL) + '<b>' + (msg ? 'مفيش رسائل لسه' : 'مفيش تنبيهات لسه') + '</b><p>' +
+      (msg ? (staff ? 'أي رسالة يبعتها لك الدعم الفني هتلاقيها هنا.' : 'أي رسالة تبعتها لك الأكاديمية هتلاقيها هنا.') : staff ? 'الطلبات والأعذار والتقييمات المستنياك هتتجمع هنا.' : 'مواعيد التمرين والغياب والتقييمات والزي هتتجمع هنا.') + '</p></div>';
+    const start = new Date().setHours(0, 0, 0, 0), days = [['النهارده', []], ['إمبارح', []], ['قبل كده', []]];
+    list.forEach(m => { const t = new Date(m.at).getTime(); days[t >= start ? 0 : t >= start - 864e5 ? 1 : 2][1].push(m); });
+    return days.filter(d => d[1].length).map(d => '<h3 class="ntf-h">' + d[0] + '</h3><ul class="ntf-list">' + d[1].map(rowHtml).join('') + '</ul>').join('');
   }
   function element(name, html) {
     if (customElements.get(name)) return;
@@ -145,15 +160,77 @@
     });
   }
   element('ntf-card', cardHtml);
-  element('ntf-count', () => unread() ? '<em>' + (unread() > 9 ? '+9' : unread()) + '</em>' : '');
-  element('ntf-inbox', n => { const html = inboxHtml(); return html && n.hasAttribute('title') ? '<h2 class="ntf-h">' + esc(n.getAttribute('title')) + '</h2>' + html : html; });
+  element('ntf-count', n => { const of = n.getAttribute('of'), c = of ? unreadOf(of) : unread(); return c ? '<em>' + (c > 9 ? '+9' : c) + '</em>' : ''; });
+  element('ntf-list', n => listHtml(n.getAttribute('show')));
+  element('ntf-device', () => st.on && checked && device !== 'on' ? deviceRow() : '');
+
+  /* ---------- صفحة «التنبيهات والرسائل» ----------
+     كل لوحة بتعرضها كقسم عادي جواها: AZM_NOTIFY.page({ before, after })، وكل تبويب [المفتاح، الاسم، العدد، المحتوى].
+     تبويبات اللوحة نفسها (المهام، الإعلانات) بتتحط قبل أو بعد «الرسائل» و«التنبيهات». */
+  let pane = null, asked = null, reading = null;
+  const peeking = () => !!document.getElementById('viewas-bar'); // الدعم بيشوف لوحة حد تاني: رسائل الدعم ما تظهرش جواها
+  function page({ before = [], after = [] } = {}) {
+    const sec = ([key, label, n, html], live) => '<section class="ntf-pane" data-pane="' + key + '" data-label="' + label + '" data-n="' + (n || '') + '"' + (live ? ' data-live' : '') + ' hidden>' + html + '</section>';
+    return '<ntf-page><div class="ntf-top"><h2 class="page-title">التنبيهات والرسائل</h2><button type="button" class="btn btn-gold" data-ntf-open="center">' + SEND + 'إرسال تنبيه</button></div>' +
+      '<div class="ntf-nav"><div role="group" aria-label="أقسام التنبيهات"></div><button type="button" class="ntf-gear" data-ntf-open="settings" aria-label="إعدادات التنبيهات">' + GEAR + '</button></div><ntf-device></ntf-device>' +
+      before.map(p => sec(p)).join('') + sec(['msg', 'الرسائل', 0, '<ntf-list show="msg"></ntf-list>'], true) + sec(['auto', 'التنبيهات', 0, '<ntf-list show="auto"></ntf-list>'], true) + after.map(p => sec(p)).join('') + '<button type="button" class="btn btn-ghost btn-block ntf-set" data-ntf-open="settings">إعدادات التنبيهات</button></ntf-page>';
+  }
+  function show(key) { asked = key; const now = document.querySelector('ntf-page'); if (now) now.paint(); }
+  if (!customElements.get('ntf-page')) customElements.define('ntf-page', class extends HTMLElement {
+    connectedCallback() { this.paint(); }
+    disconnectedCallback() { setTimeout(() => { if (!document.querySelector('ntf-page')) { pane = null; fresh.clear(); } }, 4000); } // «تحديث» بيشيلها ويرجّعها
+    paint() {
+      const all = [...this.querySelectorAll(':scope > section')], hide = peeking() || (ready && !st.on);
+      let list = all.filter(s => !(hide && 'live' in s.dataset));
+      if (!list.length) list = all.slice(0, 1);
+      const keys = list.map(s => s.dataset.pane);
+      if (asked && keys.includes(asked)) { pane = asked; asked = null; }
+      // من غير اختيار: اللي فيه جديد الأول. وبنثبّته بعد ما الرسائل تتحمّل
+      const cur = keys.includes(pane) ? pane : ['msg', 'auto'].find(k => keys.includes(k) && unreadOf(k)) || keys[0];
+      if (ready) pane = cur;
+      all.forEach(s => { s.hidden = s.dataset.pane !== cur; });
+      const nav = list.length < 2 ? '' : list.map(s => '<button type="button" data-ntf-pane="' + s.dataset.pane + '" aria-pressed="' + (s.dataset.pane === cur) + '">' + s.dataset.label + ('live' in s.dataset ? '<ntf-count of="' + s.dataset.pane + '"></ntf-count>' : s.dataset.n ? '<small>' + s.dataset.n + '</small>' : '') + '</button>').join('');
+      if (this.last !== nav) { this.last = nav; const host = this.querySelector('.ntf-nav > div'); host.innerHTML = nav; host.hidden = !nav; }
+      clearTimeout(reading);
+      if ((cur === 'msg' || cur === 'auto') && unreadOf(cur)) reading = setTimeout(() => { if (this.isConnected && pane === cur && !document.hidden) seen(cur); }, 1200);
+    }
+  });
+  function seen(kind) {
+    listOf(kind).forEach(m => { if (!m.seen) { fresh.add(m.id); m.seen = true; } });
+    rpc('push_seen', { p_source: kind === 'msg' ? 'manual' : 'auto' }).catch(e => console.warn('ntf', e));
+    paint();
+  }
+
+  /* ---------- زر «تنبيه» السريع جنب اسم اللاعب ----------
+     AZM_NOTIFY.quick({ ids, marks, kind, title, body, go, all }): يفتح المراجعة برسالة جاهزة، ويفتكر على الجهاز مين اتبعت له.
+     لكل id علامة (mark) في نفس الترتيب. all = زر للمجموعة كلها، وبيبعت للي لسه ما اتنبّهوش. */
+  const SENT = 'azm-ntf-sent', quicks = new Map();
+  function sentMap() { try { return JSON.parse(localStorage.getItem(SENT) || '{}'); } catch (e) { return {}; } }
+  function remember(marks) {
+    const map = sentMap(), limit = Date.now() - 45 * 864e5, at = new Date().toISOString();
+    for (const k of Object.keys(map)) if (new Date(map[k]) < limit) delete map[k];
+    marks.forEach(k => { map[k] = at; });
+    try { localStorage.setItem(SENT, JSON.stringify(map)); } catch (e) { /* التخزين مقفول */ }
+  }
+  function quick(o) { const key = (o.all ? 'all:' : '') + o.marks.join('|'); quicks.set(key, o); return '<ntf-quick key="' + esc(key) + '"></ntf-quick>'; }
+  element('ntf-quick', n => {
+    const o = quicks.get(n.getAttribute('key')); if (!o || !st.can_send || peeking()) return '';
+    const map = sentMap(), left = o.marks.filter(k => !map[k]).length;
+    return '<button type="button" class="btn btn-sm ' + (left ? 'btn-gold' : 'btn-ghost') + '" data-ntf-quick="' + esc(n.getAttribute('key')) + '">' + BELL + (left ? (o.all ? 'نبّه الكل (' + left + ')' : 'تنبيه') : o.all ? 'اتنبّهوا ✓' : 'اتنبّه ✓') + '</button>';
+  });
+  function compose(o) {
+    const kept = C && C.quick ? C.kept : C, map = sentMap(), left = o.ids.map((_, i) => i).filter(i => !map[o.marks[i]]), use = left.length ? left : o.ids.map((_, i) => i);
+    C = Object.assign(blank(), { scope: 'players', ids: use.map(i => o.ids[i]), kind: o.kind, title: o.title, body: o.body, go: o.go, quick: use.map(i => o.marks[i]), kept });
+    open('center'); C.step = 'review'; render(); count();
+  }
 
   /* ---------- النافذة ---------- */
   function open(name) {
+    if (name === 'inbox') { if (go) go('inbox'); return; }
     if (!st.on || (name === 'center' && !st.can_send)) return;
     if (!dialog) {
       dialog = document.createElement('dialog'); dialog.className = 'ntf-sheet'; dialog.setAttribute('aria-labelledby', 'ntf-title');
-      dialog.addEventListener('close', () => { const was = view; view = null; if (was === 'inbox' && unread()) seen(); });
+      dialog.addEventListener('close', () => { view = null; if (C && C.quick && !busy) C = C.kept; });
       dialog.addEventListener('click', e => { if (e.target === dialog && view !== 'center') dialog.close(); });
       document.body.appendChild(dialog);
       dialog.addEventListener('click', act); dialog.addEventListener('input', typed); dialog.addEventListener('change', typed);
@@ -166,7 +243,6 @@
     dialog.querySelector('.ntf-body').scrollTop = 0;
   }
   function close() { if (dialog && dialog.open) dialog.close(); }
-  function seen() { st.inbox.forEach(m => { m.seen = true; }); rpc('push_seen').catch(() => {}); paint(); }
   function frame(title, body, { back = '', foot = '', extra = '' } = {}) {
     const old = dialog.querySelector('.ntf-body'), y = old ? old.scrollTop : 0;
     dialog.classList.toggle('full', view === 'center');
@@ -175,9 +251,7 @@
     dialog.querySelector('.ntf-body').scrollTop = y;
   }
   function render() {
-    if (view === 'inbox') frame('التنبيهات', deviceRow() + (inboxHtml() || '<div class="ntf-empty">' + BELL + '<b>مفيش رسائل لسه</b><p>' + (staff ? 'رسائل الدعم الفني ليك هتظهر هنا.' : 'رسائل الأكاديمية ليك هتظهر هنا.') + '</p></div>'),
-      { extra: '<button type="button" class="ntf-link" data-ntf-open="settings">الإعدادات</button>' });
-    else if (view === 'settings') frame('إعدادات التنبيهات', settingsHtml(), { back: 'inbox' });
+    if (view === 'settings') frame('إعدادات التنبيهات', settingsHtml());
     else if (view === 'center') renderCenter();
   }
 
@@ -285,7 +359,7 @@
   }
   function reviewHtml() {
     const c = C.count, miss = c && c.missing || [];
-    return phone() + '<dl class="ntf-sum"><div><dt>لمين</dt><dd>' + esc(audienceText({ ...audience() })) + '</dd></div><div><dt>إمتى</dt><dd>' + (C.later ? when(new Date(C.at).toISOString()) : 'دلوقتي') + '</dd></div>' +
+    return phone() + (C.quick ? '<button type="button" class="btn btn-ghost btn-sm ntf-edit" data-ntf-back="write">تعديل الرسالة</button>' : '') + '<dl class="ntf-sum"><div><dt>لمين</dt><dd>' + esc(audienceText({ ...audience() })) + '</dd></div><div><dt>إمتى</dt><dd>' + (C.later ? when(new Date(C.at).toISOString()) : 'دلوقتي') + '</dd></div>' +
       (c && !c.failed ? '<div><dt>هيظهر في حساباتهم</dt><dd>' + people(c.people, C.to) + '</dd></div><div><dt>هيرن على جوالهم</dt><dd>' + (c.reach ? people(c.reach, C.to) : 'محدش فعّل التنبيهات لسه') + '</dd></div>' : '') + '</dl>' +
       (miss.length ? '<details class="ntf-miss"' + (miss.length < 6 ? ' open' : '') + '><summary>مش هيرن عندهم (' + miss.length + ')</summary><p class="ntf-hint">ما فعّلوش التنبيهات. لو الرسالة مهمة ابعتها لهم واتساب.</p>' + miss.map(p => personRow(p, p.account ? 'ما فعّلش التنبيهات' : 'بدون حساب', { title: fillFor(C.title, p), body: fillFor(C.body, p) })).join('') + '</details>' : '');
   }
@@ -333,7 +407,7 @@
   function footer() { const f = dialog && view === 'center' && dialog.querySelector('footer'); if (f) f.innerHTML = footHtml(); }
   function renderCenter() {
     if (C.open) return frame('مين شاف التنبيه', peopleHtml(), { back: 'log' });
-    if (C.step === 'review' && C.tab === 'new') return frame('راجع قبل الإرسال', reviewHtml(), { back: 'write', foot: footHtml() });
+    if (C.step === 'review' && C.tab === 'new') return frame('راجع قبل الإرسال', reviewHtml(), { back: C.quick ? '' : 'write', foot: footHtml() });
     const tabs = '<div class="ntf-tabs" role="group" aria-label="التنبيهات"><button type="button" data-ntf-tab="new" aria-pressed="' + (C.tab === 'new') + '">تنبيه جديد</button><button type="button" data-ntf-tab="log" aria-pressed="' + (C.tab === 'log') + '">السجل</button></div>';
     frame('إرسال تنبيه', tabs + (C.tab === 'new' ? writeHtml() : logHtml()), { foot: footHtml() });
   }
@@ -351,6 +425,9 @@
     try {
       await rpc('push_send', { p_id: C.id, p_kind: C.kind || 'message', p_title: C.title, p_body: C.body, p_go: C.go || 'inbox', p_audience: audience(), p_at: C.later ? new Date(C.at).toISOString() : null });
       const done = C.later ? 'اتجدوِل، وهيتبعت ' + when(new Date(C.at).toISOString()) + '.' : 'اتبعت لـ ' + people(C.count.people, C.to) + ' ✓';
+      if (C.quick) { // الزر السريع: نرجع للقائمة على طول
+        remember(C.quick); C = C.kept; busy = false; close(); paint(); if (toast) toast(done); return;
+      }
       const options = C.options; C = blank(); C.options = options; C.log = null; C.tab = 'log'; C.done = done; busy = false;
       render(); loadLog(); count();
     } catch (e) { console.error(e); busy = false; C.error = 'ما اتبعتش. راجع النت وحاول تاني، ومش هيتكرر لو كان وصل.'; footer(); }
@@ -375,7 +452,6 @@
     const d = t.dataset;
     if ('ntfClose' in d) return close();
     if (d.ntfBack) {
-      if (d.ntfBack === 'inbox') return open('inbox');
       if (d.ntfBack === 'log') C.open = null; else { C.step = 'write'; C.error = ''; }
       return render();
     }
@@ -404,22 +480,30 @@
     if (d.ntfPeople) { C.open = d.ntfPeople; C.people = null; render(); dialog.querySelector('.ntf-body').scrollTop = 0; const id = C.open, mine = C; rpc('push_people', { p_id: id }).then(r => { if (C === mine && C.open === id) { C.people = r; render(); } }, () => { mine.open = null; mine.done = 'تعذّر تحميل الأسماء.'; render(); }); }
   }
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-ntf-open], [data-ntf-enable], [data-ntf-later], [data-ntf-read]'); if (!t) return;
+    const t = e.target.closest('[data-ntf-open], [data-ntf-enable], [data-ntf-later], [data-ntf-read], [data-ntf-pane], [data-ntf-quick]'); if (!t) return;
     e.preventDefault();
     if (t.dataset.ntfOpen) open(t.dataset.ntfOpen);
+    else if (t.dataset.ntfPane) { pane = t.dataset.ntfPane; const p = t.closest('ntf-page'); p.paint(); p.querySelector('[data-ntf-pane="' + pane + '"]').focus({ preventScroll: true }); }
+    else if (t.dataset.ntfQuick) { const o = quicks.get(t.dataset.ntfQuick); if (o) compose(o); }
     else if ('ntfLater' in t.dataset) { try { localStorage.setItem(LATER, Date.now()); } catch (x) { /* التخزين مقفول */ } paint(); }
     else if (t.dataset.ntfRead) {
-      const m = st.inbox.find(x => x.id === t.dataset.ntfRead); if (!m) return;
+      const m = st.inbox.concat(st.auto).find(x => x.id === t.dataset.ntfRead); if (!m) return;
       m.seen = true; rpc('push_opened', { p_id: m.id }).catch(() => {}); paint();
-      if (m.go && m.go !== 'inbox' && go) { close(); go(m.go, m.kid); }
+      if (go) go(m.go, m.kid);
     } else {
       const label = t.textContent; t.disabled = true; t.textContent = 'لحظة…';
-      enable().then(ok => { if (!ok) open('inbox'); }, x => {
-        console.warn('ntf', x); open('inbox');
+      enable().then(ok => { if (!ok) open('settings'); }, x => {
+        console.warn('ntf', x); open('settings');
         const err = dialog.querySelector('.ntf-err'); if (err) err.textContent = 'تعذّر التفعيل. راجع النت وحاول تاني.';
       }).finally(() => { if (t.isConnected) { t.disabled = false; t.textContent = label; } });
     }
   });
 
-  window.AZM_NOTIFY = { start, stop, open, refresh, unread, has: () => st.on && st.inbox.length > 0, BELL, SEND };
+  // أزرار اللوحات: data-ntf-show يحدد التبويب اللي الصفحة تفتح عليه، و«تحديث» يجيب الرسائل الجديدة كمان
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-ntf-show]'); if (t) show(t.dataset.ntfShow);
+    if (e.target.closest('[data-coach-refresh], [data-support-refresh], [data-super-refresh], [data-pp-refresh]')) refresh();
+  }, true);
+
+  window.AZM_NOTIFY = { start, stop, open, refresh, unread, page, show, quick, on: () => st.on, BELL, SEND };
 })();

@@ -1,9 +1,9 @@
-/* تنبيهات عزم: كارت التفعيل، صندوق الرسائل، وشاشة الإرسال */
-html:not(.ntf-on) [data-ntf-open], html:not(.ntf-send) [data-ntf-open="center"], body:has(#viewas-bar) :is([data-ntf-open], ntf-card, ntf-inbox, ntf-count) { display: none !important; }
-ntf-card, ntf-inbox { display: block; }
-ntf-card[hidden], ntf-inbox[hidden], ntf-count[hidden] { display: none; }
+/* تنبيهات عزم: كارت التفعيل، صفحة «التنبيهات والرسائل»، وشاشة الإرسال */
+html:not(.ntf-on) :is([data-ntf-open], .ntf-bell), html:not(.ntf-send) [data-ntf-open="center"], body:has(#viewas-bar) :is([data-ntf-open], .ntf-bell, .ntf-gear, ntf-card, ntf-device, ntf-count) { display: none !important; }
+ntf-card, ntf-device, ntf-page, ntf-list { display: block; }
+ntf-card[hidden], ntf-device[hidden], ntf-list[hidden], ntf-count[hidden], ntf-quick[hidden], .ntf-pane[hidden] { display: none; }
 ntf-count { display: contents; }
-.btn ntf-count em, .side ntf-count em { min-width: 20px; height: 20px; padding: 0 5px; margin-inline-start: 6px; display: inline-grid; place-items: center; border-radius: 999px; background: #c8452f; color: #fff; font: 800 11px/1 var(--font); }
+.btn ntf-count em, .side ntf-count em, .support-sidebar ntf-count em { min-width: 20px; height: 20px; padding: 0 5px; margin-inline-start: 6px; display: inline-grid; place-items: center; border-radius: 999px; background: #c8452f; color: #fff; font: 800 11px/1 var(--font); }
 
 .ntf-card { position: relative; display: flex; gap: 12px; margin-bottom: 16px; padding: 16px; border-radius: 18px; background: linear-gradient(135deg, #23402f, #16281e); border: 1px solid rgba(213, 166, 62, .35); }
 .ntf-card > i { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: rgba(213, 166, 62, .16); color: #f0cb72; }
@@ -12,7 +12,6 @@ ntf-count { display: contents; }
 .ntf-card p { margin: 2px 0 12px; color: var(--text-soft); font-size: 13px; line-height: 1.7; }
 .ntf-card .btn { min-height: 42px; padding-inline: 20px; }
 .pa-main .ntf-card { margin-bottom: 0; }
-ntf-inbox > .ntf-h:first-child { margin-top: 4px; }
 .ntf-x { position: absolute; top: 4px; inset-inline-end: 4px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--text-soft); cursor: pointer; }
 .ntf-x svg { width: 18px; height: 18px; }
 
@@ -99,6 +98,50 @@ ntf-inbox > .ntf-h:first-child { margin-top: 4px; }
 .ntf-tag { justify-self: start; min-height: 40px; border-style: dashed; color: #f0cb72; }
 .ntf-sheet :is(input, textarea):not([type="checkbox"]):focus { outline: 2px solid var(--gold); outline-offset: -1px; }
 
+/* صفحة «التنبيهات والرسائل» */
+ntf-page { max-width: 820px; min-width: 0; }
+.ntf-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.ntf-top .page-title { margin: 0; }
+.ntf-top .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ntf-top svg { width: 18px; height: 18px; }
+.ntf-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.ntf-nav > div { flex: 1; min-width: 0; display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--ink-2); }
+.ntf-nav > div[hidden] { display: block; visibility: hidden; }
+.ntf-nav > div button { position: relative; flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 6px; border: 0; border-radius: 11px; background: none; color: var(--text-soft); font: 700 13.5px/1.4 var(--font); white-space: nowrap; cursor: pointer; }
+.ntf-nav > div button[aria-pressed="true"] { background: #2b4a38; color: var(--text); }
+.ntf-nav small { margin-inline-start: 5px; font-size: 12px; color: #f0cb72; }
+.ntf-nav em { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-inline-start: 5px; padding: 0 5px; border-radius: 999px; background: #c8452f; color: #fff; font: 800 11px/1 var(--font); }
+.ntf-gear { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 14px; background: var(--ink-2); color: var(--text); cursor: pointer; }
+.ntf-gear svg { width: 22px; height: 22px; }
+@media (min-width: 851px) { .ntf-set { display: none; } }
+.ntf-pane > ntf-list > .ntf-h:first-child { margin-top: 0; }
+ntf-page .ntf-device, ntf-page .ntf-row { background: var(--ink-2); }
+ntf-page .ntf-row.new { background: #24402f; }
+ntf-page div.ntf-row { cursor: default; }
+.ntf-row u { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: 10px; color: #f0cb72; font-size: 12.5px; font-weight: 700; text-decoration: none; }
+.ntf-row u svg { width: 14px; height: 14px; }
+button.ntf-row:hover { filter: brightness(1.12); }
+.ntf-skel { display: grid; gap: 8px; }
+.ntf-skel i { height: 92px; border-radius: 16px; background: var(--ink-2); animation: ntf-wait 1.2s ease-in-out infinite alternate; }
+@keyframes ntf-wait { to { opacity: .45; } }
+
+/* «المتابعة»: مين يتنبّه */
+.ntf-follow + .ntf-follow { margin-top: 26px; }
+.ntf-follow > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; margin-bottom: 8px; }
+.ntf-follow h3 { font-size: 15.5px; font-weight: 800; }
+.ntf-follow h3 small { margin-inline-start: 4px; color: var(--text-soft); font-size: 13px; }
+.ntf-follow ul { margin: 0; padding: 0; list-style: none; border-radius: 16px; background: var(--ink-2); }
+.ntf-follow li { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 13px 14px; }
+.ntf-follow li + li { box-shadow: inset 0 1px var(--line); }
+.ntf-follow li > div:first-child { flex: 1; min-width: 0; }
+.ntf-follow li b { margin-inline-end: 8px; font-size: 14.5px; }
+.ntf-follow li p { color: var(--text-soft); font-size: 12.5px; }
+.ntf-follow .prow-actions { flex: none; display: flex; gap: 8px; margin: 0; }
+ntf-quick { display: contents; }
+ntf-quick .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; }
+ntf-quick svg { width: 17px; height: 17px; }
+.ntf-edit { width: 100%; min-height: 44px; margin-top: 10px; }
+
 /* معاينة التنبيه زي ما هيظهر على الجوال */
 .ntf-phone { margin-top: 18px; padding: 22px 12px; border-radius: 20px; background: linear-gradient(160deg, #31506b, #1b2c48 55%, #3a2f52); }
 .ntf-phone > div { display: flex; gap: 11px; padding: 12px; border-radius: 18px; background: rgba(245, 247, 250, .94); color: #14181d; }
@@ -136,9 +179,10 @@ ntf-inbox > .ntf-h:first-child { margin-top: 4px; }
 .ntf-wait { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .ntf-wait span { padding: 2px 12px; border-radius: 999px; background: rgba(76, 195, 255, .16); color: #a9e1ff; font-size: 12.5px; font-weight: 700; }
 .ntf-wait .btn { min-height: 42px; }
-.ntf-bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
-.ntf-bar .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.ntf-bar svg { width: 18px; height: 18px; }
+
+body:has(ntf-page) .app-bell { display: none; }
+/* لوحة الدعم على الكمبيوتر عندها العنوان وزر الإرسال فوق */
+@media (min-width: 851px) { .support-shell .ntf-top { display: none; } .support-shell ntf-page { --ink-2: rgba(0, 0, 0, .22); } }
 
 /* زر الإرسال في أول رئيسية الدعم على الجوال (الكمبيوتر عنده الزر في الشريط العلوي) */
 .ntf-cta { display: none; }
@@ -155,7 +199,17 @@ ntf-inbox > .ntf-h:first-child { margin-top: 4px; }
   .ntf-sheet.full > header { min-height: calc(58px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
   .ntf-sheet[open] { animation: ntf-up .28s var(--ease); }
   .ntf-sheet:not(.full) .ntf-body { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
-  .ntf-bar .btn { flex: 1; min-height: 48px; border-radius: 14px; }
+  html:not(.ntf-send) .ntf-top, body:has(#viewas-bar) .ntf-top, body:has(#viewas-bar) .ntf-nav:has([hidden]) { display: none; }
+  .ntf-top .page-title { display: none; }
+  .ntf-top .btn { width: 100%; min-height: 50px; border-radius: 14px; }
+  .ntf-gear { display: none; }
+  .ntf-set { min-height: 48px; margin-top: 24px; border-radius: 14px; }
+  .ntf-follow li { flex-wrap: wrap; }
+  .ntf-follow li > div:first-child { flex-basis: 100%; }
+  .ntf-follow .prow-actions { width: 100%; }
+  .prow:has(> .ntf-pair ntf-quick) > * { flex: 1 1 100%; }
+  .ntf-pair .btn { flex: 1; }
+  .ntf-follow .prow-actions .btn { flex: 1; min-height: 44px; }
   @keyframes ntf-up { from { transform: translateY(60px); opacity: 0; } }
 }
 @media (prefers-reduced-motion: reduce) { .ntf-sheet[open] { animation: none; } }

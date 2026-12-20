@@ -14,7 +14,7 @@
     'coach:uniforms': 'الزي', 'coach:payments': 'مدفوعاتي', 'coach:expenses': 'المصروفات', 'coach:custody': 'العهدة', 'coach:manage': 'إدارة اللاعبين',
     'super:overview': 'الرئيسية', 'super:players': 'اللاعبون', 'super:subscriptions': 'الاشتراكات', 'super:finance': 'المالية', 'super:reports': 'التقارير', 'super:uniforms': 'الزي',
     'support:overview': 'الرئيسية', 'support:registration': 'التسجيل', 'support:uniforms': 'الزي', 'support:parents': 'أولياء الأمور', 'support:staff': 'الطاقم', 'support:problems': 'المشاكل', 'support:pricing': 'الأكاديمية',
-    'support:activity': 'آخر النشاطات', 'support:viewas': 'لوحة حساب آخر'
+    'support:activity': 'آخر النشاطات', 'support:inbox': 'التنبيهات والرسائل', 'super:inbox': 'التنبيهات والرسائل', 'support:viewas': 'لوحة حساب آخر'
   };
   const dayGap = iso => Math.round((Date.parse(key.format(new Date())) - Date.parse(key.format(new Date(iso)))) / 864e5);
   const dayName = iso => { const g = dayGap(iso); return g === 0 ? 'اليوم' : g === 1 ? 'أمس' : longDay.format(new Date(iso)); };

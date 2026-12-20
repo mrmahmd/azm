@@ -28,7 +28,7 @@
       if (!on) return;
       if (dist < PULL || e.type !== 'touchend') { reset(); return; }
       on = false; busy = true; spin.classList.add('busy'); move(PULL - 10);
-      try { await refresh(); } finally { busy = false; reset(); }
+      try { await Promise.all([refresh(), window.AZM_NOTIFY && window.AZM_NOTIFY.refresh()]); } finally { busy = false; reset(); }
     };
     shell.addEventListener('touchend', end);
     shell.addEventListener('touchcancel', end);

@@ -110,13 +110,13 @@
     const appRest = granted.filter(key => !appTabs.includes(key));
     const appName = key => key === 'overview' ? 'الرئيسية' : tabs[key];
     const N = window.AZM_NOTIFY;
-    root.innerHTML = '<div class="shell supervisor-shell app-shell">' + (UI ? UI.bar({ title: '', back: 'data-super-tab="more"', refresh: 'data-super-refresh', extra: N ? '<button type="button" class="app-bell" data-ntf-open="inbox" aria-label="التنبيهات">' + N.BELL + '<ntf-count></ntf-count></button>' : '' }) : '') + '<aside class="side"><div class="side-head">' +
+    root.innerHTML = '<div class="shell supervisor-shell app-shell">' + (UI ? UI.bar({ title: '', back: 'data-super-back data-super-tab="more"', refresh: 'data-super-refresh', extra: N ? '<button type="button" class="app-bell ntf-bell" data-super-tab="inbox" aria-label="التنبيهات">' + N.BELL + '<ntf-count></ntf-count></button>' : '' }) : '') + '<aside class="side"><div class="side-head">' +
       '<img src="../assets/azm-logo.webp" alt=""><div><b>أكاديمية عزم</b><span>لوحة المشرف العام</span></div></div>' +
       '<nav aria-label="أقسام المشرف العام">' + granted.map(key => '<a href="#super-' + key + '" data-super-tab="' +
         key + '">' + tabs[key] + '</a>').join('') + '</nav></aside><main class="main"><div class="topbar">' +
       '<div class="who"><img src="../assets/azm-logo.webp" alt=""><div><h1>' + escape(profile.full_name) + '</h1>' +
       '<p class="muted">المشرف العام</p></div></div><div class="super-tools">' + (can('finance') ? '' : '<span class="super-mode">اطلاع فقط</span>') +
-      '<button class="btn btn-ghost btn-sm" type="button" data-ntf-open="inbox">التنبيهات<ntf-count></ntf-count></button>' +
+      '<button class="btn btn-ghost btn-sm ntf-bell" type="button" data-super-tab="inbox">التنبيهات<ntf-count></ntf-count></button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-super-refresh>تحديث</button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-logout>خروج</button></div></div>' +
       '<p class="super-note" role="status" data-super-fin-update hidden></p><ntf-card></ntf-card>' +
@@ -189,10 +189,11 @@
       if (!UI) return;
       const inTabs = appTabs.includes(tab);
       shell.dataset.view = tab;
-      shell.querySelector('.sup-appbar h1').textContent = tab === 'more' ? 'المزيد' : appName(tab);
-      shell.querySelector('.sup-appbar [data-super-tab]').hidden = inTabs || tab === 'more';
+      shell.querySelector('.sup-appbar h1').textContent = tab === 'more' ? 'المزيد' : tab === 'inbox' ? 'التنبيهات والرسائل' : appName(tab);
+      const back = shell.querySelector('.sup-appbar [data-super-back]');
+      back.hidden = inTabs || tab === 'more'; back.dataset.superTab = tab === 'inbox' ? granted[0] : 'more';
       for (const button of shell.querySelectorAll('.sup-tabs button')) {
-        if (button.dataset.tab === (inTabs ? tab : 'more')) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+        if (button.dataset.tab === (inTabs ? tab : tab === 'inbox' ? granted[0] : 'more')) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
       }
     }
     function showMore() {
@@ -202,7 +203,16 @@
       content.innerHTML = UI.more({ name: profile.full_name, role: 'المشرف العام', attr: 'data-super-tab', items: appRest.map(key => [key, tabs[key], appIcons[key]]), extra: N ? UI.moreRow('data-ntf-open="settings"', 'إعدادات التنبيهات', N.BELL) : '' });
       window.scrollTo(0, 0);
     }
+    // صفحة «التنبيهات والرسائل» مشتركة بين كل اللوحات (notify.js)
+    function showInbox() {
+      state.sequence++; state.tab = 'inbox'; state.dataset = state.output = null; financeUpdate.hidden = true;
+      for (const link of shell.querySelectorAll('.side [data-super-tab]')) { link.classList.remove('on'); link.removeAttribute('aria-current'); }
+      appPlace('inbox');
+      content.innerHTML = N.page();
+      window.scrollTo(0, 0);
+    }
     async function load(tab = state.tab) {
+      if (tab === 'inbox' && N) { showInbox(); return; }
       if (tab === 'more' && UI) { showMore(); return; }
       if (!can(tab)) return;
       if (tab !== state.tab && UI?.isApp()) window.scrollTo(0, 0);
@@ -1322,7 +1332,7 @@
         load();
       }
     });
-    await load(startTab && (can(startTab) || startTab === 'more') ? startTab : undefined);
+    await load(startTab && (can(startTab) || startTab === 'more' || startTab === 'inbox') ? startTab : undefined);
   }
 
   window.AZM_SUPERVISOR = { open };

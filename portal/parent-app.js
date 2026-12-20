@@ -31,7 +31,7 @@
 
     /* ---------- الشريطين ---------- */
     const TABS = [['home', 'الرئيسية', I.home], ['schedule', 'المواعيد', I.calendar], ['progress', 'التقارير', I.chart], ['subscription', 'الاشتراك', I.card], ['account', 'حسابي', I.user]];
-    const TITLES = { alerts: 'التنبيهات', schedule: 'مواعيد التدريب', progress: 'الحضور والتقارير', subscription: 'الاشتراك', uniform: 'الزي الرياضي', account: 'حسابي' };
+    const TITLES = { alerts: 'التنبيهات والرسائل', schedule: 'مواعيد التدريب', progress: 'الحضور والتقارير', subscription: 'الاشتراك', uniform: 'الزي الرياضي', account: 'حسابي' };
     const PARENT_OF = { alerts: 'home', uniform: 'account' };
     const uniformNeed = () => st.d ? st.d.kids.filter(p => p.status === 'active' && (p.uState === 'none' || p.uState === 'rejected')).length : 0;
 
@@ -44,7 +44,9 @@
     function newsSeen() { if (!viewing && st.d && st.d.news[0]) try { localStorage.setItem(newsKey, st.d.news[0].created_at); } catch (e) { /* التخزين مقفول */ } }
     function badge() {
       if (!st.d) return 0;
-      return (viewing || !window.AZM_NOTIFY ? 0 : window.AZM_NOTIFY.unread()) + st.d.notices.filter(n => x.kidOf(n.player_id)).length + x.unseenAbsences().length + x.alertsList().filter(a => a[0] === 'bad' || a[0] === 'warn').length + freshNews();
+      // الرسائل والتنبيهات اللي لسه ما اتقرتش. ولو التنبيهات مش متاحة نعدّ اللي محتاج انتباه
+      if (!viewing && window.AZM_NOTIFY && window.AZM_NOTIFY.on()) return window.AZM_NOTIFY.unread();
+      return st.d.notices.filter(n => x.kidOf(n.player_id)).length + x.unseenAbsences().length + x.alertsList().filter(a => a[0] === 'bad' || a[0] === 'warn').length + freshNews();
     }
     function bar() {
       if (st.section !== 'home') return A.bar({ title: TITLES[st.section], back: PARENT_OF[st.section] && 'data-pa-back="' + PARENT_OF[st.section] + '"', refresh: 'data-pp-refresh' });
@@ -78,9 +80,9 @@
     function alerts() {
       const rows = alertRows(), news = st.d.news;
       newsSeen();
-      const inbox = viewing ? '' : '<ntf-card></ntf-card><ntf-inbox title="رسائل الأكاديمية"></ntf-inbox>', mine = !viewing && window.AZM_NOTIFY && window.AZM_NOTIFY.has();
-      if (!rows.length && !news.length) return inbox + (mine ? '' : '<div class="pa-empty">' + I.bell + '<b>مفيش تنبيهات دلوقتي</b><p>أي غياب أو تقرير أو إعلان من الأكاديمية هيظهر هنا.</p></div>');
-      return inbox + (rows.length ? sec('محتاج انتباهك', '<ul class="pa-list">' + rows.join('') + '</ul>') : '') + (news.length ? sec('إعلانات الأكاديمية', news.map(newsItem).join('')) : '');
+      const todo = rows.length ? '<ul class="pa-list">' + rows.join('') + '</ul>' : '<div class="pa-empty">' + I.bell + '<b>كله تمام</b><p>مفيش حاجة محتاجة منك دلوقتي.</p></div>';
+      const items = news.length ? news.map(newsItem).join('') : '<div class="pa-empty">' + I.news + '<b>مفيش إعلانات دلوقتي</b><p>أخبار الأكاديمية ومجموعة ابنك هتظهر هنا.</p></div>';
+      return window.AZM_NOTIFY ? window.AZM_NOTIFY.page({ before: [['todo', 'المهم', rows.length, todo]], after: [['news', 'الإعلانات', 0, items]] }) : todo + items;
     }
 
     /* ---------- الرئيسية ---------- */
@@ -108,11 +110,11 @@
       if (!st.d.kids.length) return '<div class="pa-empty">' + I.user + '<b>لا يوجد لاعبون بعد</b><p>تواصل مع الأكاديمية لو فيه مشكلة.</p></div>';
       const rows = alertRows(), news = st.d.news[0], need = uniformNeed();
       return (viewing ? '' : '<ntf-card></ntf-card>') + hero() +
-        (rows.length ? sec('محتاج انتباهك', '<ul class="pa-list">' + rows.slice(0, 3).join('') + '</ul>', rows.length > 3 ? '<button type="button" data-pp-go="alerts">عرض الكل (' + rows.length + ')</button>' : '') : '') +
+        (rows.length ? sec('محتاج انتباهك', '<ul class="pa-list">' + rows.slice(0, 3).join('') + '</ul>', rows.length > 3 ? '<button type="button" data-pp-go="alerts" data-ntf-show="todo">عرض الكل (' + rows.length + ')</button>' : '') : '') +
         sec(st.d.kids.length > 1 ? 'أبنائي' : 'ابني', '<ul class="pa-list">' + st.d.kids.map(kidRow).join('') + '</ul><p class="pa-hint">الرقم في الدايرة هو الحصص الباقية في الاشتراك.</p>') +
         '<div class="pa-tiles"><button type="button" data-pp-go="uniform">' + I.jersey + 'الزي الرياضي' + (need ? '<em>' + need + '</em>' : '') + '</button>' +
         '<a href="' + U.MAP_URL + '" target="_blank" rel="noopener">' + I.pin + 'مكان التدريب</a><a href="https://wa.me/' + esc(C.academyWhatsapp || '') + '" target="_blank" rel="noopener">' + I.chat + 'كلّم الأكاديمية</a></div>' +
-        (news ? sec('آخر إعلان', newsItem(news), st.d.news.length > 1 ? '<button type="button" data-pp-go="alerts">كل الإعلانات</button>' : '') : '');
+        (news ? sec('آخر إعلان', newsItem(news), st.d.news.length > 1 ? '<button type="button" data-pp-go="alerts" data-ntf-show="news">كل الإعلانات</button>' : '') : '');
     }
 
     /* ---------- مواعيد التدريب ---------- */
@@ -164,7 +166,7 @@
       const btn = 'button type="button"', phone = profile.phone || profile.username || '';
       const li = (attrs, icon, label, extra) => item(btn, attrs, icon, label, extra).replace('</' + btn + '>', '</button>');
       return '<div class="more-me"><span class="avatar">' + esc((profile.full_name || '؟').charAt(0)) + '</span><div><b>' + esc(profile.full_name || '') + '</b><span><bdi dir="ltr">' + esc(phone) + '</bdi>' + (profile.created_at ? ' · عضو من ' + U.fmt(profile.created_at.slice(0, 10)) + ' ' + profile.created_at.slice(0, 4) : '') + '</span></div></div>' +
-        '<ul class="pa-list">' + (staffKids ? li('data-back-coach', I.coach, 'رجوع للوحة المدرب') : '') + li('data-pp-go="uniform"', I.jersey, 'الزي الرياضي', need ? '<em>' + need + '</em>' : '') + li('data-pp-go="alerts"', I.bell, 'التنبيهات والإعلانات') + (viewing ? '' : li('data-ntf-open="settings"', I.phone, 'إعدادات تنبيهات الجوال')) + '</ul>' +
+        '<ul class="pa-list">' + (staffKids ? li('data-back-coach', I.coach, 'رجوع للوحة المدرب') : '') + li('data-pp-go="uniform"', I.jersey, 'الزي الرياضي', need ? '<em>' + need + '</em>' : '') + li('data-pp-go="alerts"', I.bell, 'التنبيهات والرسائل') + (viewing ? '' : li('data-ntf-open="settings"', I.phone, 'إعدادات تنبيهات الجوال')) + '</ul>' +
         '<ul class="pa-list">' + item('a', 'href="https://wa.me/' + esc(C.academyWhatsapp || '') + '" target="_blank" rel="noopener"', I.chat, 'كلّم الأكاديمية واتساب') + item('a', 'href="' + U.MAP_URL + '" target="_blank" rel="noopener"', I.pin, 'مكان التدريب') + '</ul>' +
         '<ul class="pa-list">' + (viewing ? '' : li('data-pa-pass', I.lock, 'تغيير كلمة المرور')) + (viewing || staffKids ? '' : li('data-pwa-install data-pwa-install-link', I.phone, 'ثبّت التطبيق على جوالك')) + '</ul>' +
         (viewing ? '<p class="pa-hint">تغيير كلمة المرور من صاحب الحساب بس. لو نسيها، أصدر له رابط استعادة من «أولياء الأمور».</p>'

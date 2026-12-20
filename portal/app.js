@@ -530,7 +530,7 @@
   /* ---------- تنبيهات الجوال (notify.js) ---------- */
   function startNotify() {
     if (window.AZM_ACTIVITY && session && profile && !viewing) window.AZM_ACTIVITY.start({ sb: sb, id: profile.id });
-    if (window.AZM_NOTIFY && session && profile && !viewing) window.AZM_NOTIFY.start({ sb: sb, profile: profile, go: goTo });
+    if (window.AZM_NOTIFY && session && profile && !viewing) window.AZM_NOTIFY.start({ sb: sb, profile: profile, go: goTo, toast: toast });
   }
   // الشاشة اللي يفتحها التنبيه. false = مفيش شاشة مناسبة فيتفتح صندوق الرسائل
   var PARENT_GO = ['home', 'alerts', 'schedule', 'subscription', 'uniform', 'progress'];
@@ -538,6 +538,11 @@
     if (!profile || profile.status !== 'active') return profile ? undefined : false;
     if (viewing) { profile = viewing.support; viewing = null; viewBar(); }
     closeModal();
+    // «التنبيهات والرسائل» قسم في كل لوحة: الرسائل تفتح على تبويبها، وتنبيهات المتابعة على المهام
+    if (to === 'inbox' || to === 'alerts') {
+      window.AZM_NOTIFY.show(to === 'inbox' ? 'msg' : 'todo');
+      if (profile.role === 'parent' || profile.role === 'coach') to = 'alerts';
+    }
     if (profile.role === 'parent') {
       if (PARENT_GO.indexOf(to) < 0) return false;
       navPush({ kind: 'parent', section: to, kid: kid }); openParent(to, kid); return;
@@ -549,10 +554,10 @@
       return false;
     }
     if (profile.role === 'support') {
-      if (['registration', 'uniforms', 'problems', 'parents'].indexOf(to) < 0) return false;
+      if (['registration', 'uniforms', 'problems', 'parents', 'inbox'].indexOf(to) < 0) return false;
       navPush({ kind: 'support', area: to }); openSupport(to); return;
     }
-    if (profile.role === 'super_admin' && ['finance', 'reports', 'players', 'uniforms'].indexOf(to) >= 0) { var st = { kind: 'super', tab: to }; navPush(st); applyState(st); return; }
+    if (profile.role === 'super_admin' && ['finance', 'reports', 'players', 'uniforms', 'inbox'].indexOf(to) >= 0) { var st = { kind: 'super', tab: to }; navPush(st); applyState(st); return; }
     return false;
   }
   function doRoute() {

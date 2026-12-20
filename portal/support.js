@@ -42,6 +42,7 @@
     staff_permissions: ['صلاحيات المشرفين', 'user_id,section', null, { user_id: 'حساب المشرف', section: 'القسم' }],
     problems: ['المشاكل'],
     activity: ['آخر النشاطات'],
+    inbox: ['التنبيهات والرسائل'],
     pricing: ['الأكاديمية: المجموعات والمواعيد والأسعار'],
     registration: ['التسجيل'],
     uniforms: ['الزي الرياضي'],
@@ -53,7 +54,7 @@
   };
   // القائمة الرئيسية: 7 أقسام حسب الشغل اليومي، والجداول الخام كلها جوه «السجلات المتقدمة»
   const mainNav = [
-    ['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['uniforms', 'الزي'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
+    ['overview', 'الرئيسية'], ['inbox', 'التنبيهات والرسائل'], ['registration', 'التسجيل'], ['uniforms', 'الزي'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
     ['problems', 'المشاكل'], ['activity', 'آخر النشاطات'], ['pricing', 'الأكاديمية'], ['records', 'السجلات المتقدمة']
   ];
   // شكل التطبيق على الجوال: 4 أقسام في الشريط السفلي، والباقي جوه «المزيد»
@@ -77,7 +78,7 @@
   };
   const tabs = [['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['parents', 'أولياء الأمور'], ['uniforms', 'الزي'], ['more', 'المزيد']];
   const moreNav = ['activity', 'problems', 'staff', 'pricing', 'records'];
-  const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing', 'activity']);
+  const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing', 'activity', 'inbox']);
   const navigation = [
     ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'uniform_orders', 'profiles', 'activation_codes', 'staff_permissions']],
     ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'player_evaluations', 'announcements']],
@@ -176,14 +177,14 @@
     const current = { area: 'overview', search: '', profileField: 'full_name', page: 0, version: 0, rows: [], names: {}, total: 0, pending: false,
       q: '', filter: '', preset: '', shown: 40, view: null };
     const counts = {};
-    const bell = cls => '<button type="button" class="' + cls + '" data-ntf-open="inbox" aria-label="التنبيهات">' + (window.AZM_NOTIFY?.BELL || '') + '<ntf-count></ntf-count></button>';
+    const bell = cls => '<button type="button" class="' + cls + ' ntf-bell" data-area="inbox" aria-label="التنبيهات">' + (window.AZM_NOTIFY?.BELL || '') + '<ntf-count></ntf-count></button>';
     root.innerHTML = '<div class="support-shell"><header class="sup-appbar"><button type="button" data-area="more" data-sup-back hidden aria-label="رجوع">' + icons.back + '</button><h1></h1>' +
       bell('app-bell') + '<button type="button" data-support-refresh aria-label="تحديث">' + icons.refresh + '</button></header><header class="support-head"><div class="support-brand">' +
       '<img src="../assets/azm-logo.webp" alt=""><div><p>أكاديمية عزم</p><h1>لوحة الدعم الفني</h1></div></div>' +
       '<div class="support-identity"><span><b>' + escapeHtml(profile.full_name) + '</b><small dir="ltr">' + escapeHtml(profile.username) +
-      '</small></span><button type="button" class="btn btn-gold btn-sm" data-ntf-open="center">إرسال تنبيه</button><button type="button" class="btn btn-ghost btn-sm" data-ntf-open="inbox">التنبيهات<ntf-count></ntf-count></button><button type="button" class="btn btn-ghost btn-sm" data-logout>خروج</button></div></header>' +
+      '</small></span><button type="button" class="btn btn-gold btn-sm" data-ntf-open="center">إرسال تنبيه</button><button type="button" class="btn btn-ghost btn-sm ntf-bell" data-area="inbox">التنبيهات<ntf-count></ntf-count></button><button type="button" class="btn btn-ghost btn-sm" data-logout>خروج</button></div></header>' +
       '<div class="support-layout"><aside class="support-sidebar"><nav aria-label="أقسام الدعم الفني">' +
-      mainNav.map(([area, label]) => '<button type="button" data-area="' + area + '" data-nav="' + area + '">' + label + '</button>').join('') +
+      mainNav.map(([area, label]) => '<button type="button" data-area="' + area + '" data-nav="' + area + '">' + label + (area === 'inbox' ? '<ntf-count></ntf-count>' : '') + '</button>').join('') +
       '</nav></aside><main class="support-main" id="support-content"></main></div>' +
       '<nav class="sup-tabs" aria-label="التنقل">' + tabs.map(([area, label]) => '<button type="button" data-area="' + area + '" data-tab="' + area + '"><span class="ic">' + icons[area] + '<em></em></span>' + label + '</button>').join('') + '</nav>' +
       '<dialog class="support-dialog" aria-labelledby="support-dialog-title"></dialog></div>';
@@ -553,7 +554,7 @@
       });
     }
     const acts = window.AZM_SUPPORT_ACTIVITY.create({ sb, profile, current, showDialog, chev: icons.chev, viewAs });
-    const viewFns = { overview, registration, uniforms, parents, staff: staffView, more: moreView, activity: body => { loading(body, 'جاري التحميل…'); return acts.view(body); } };
+    const viewFns = { inbox: body => { body.innerHTML = window.AZM_NOTIFY ? window.AZM_NOTIFY.page() : ''; }, overview, registration, uniforms, parents, staff: staffView, more: moreView, activity: body => { loading(body, 'جاري التحميل…'); return acts.view(body); } };
 
     async function linkedNames(rows) {
       const lookup = {};
@@ -634,11 +635,13 @@
         window.scrollTo(0, 0);
         content.classList.add('sup-enter');
       } else content.classList.remove('sup-enter');
-      const tabKey = tabs.some(([key]) => key === area) ? area : 'more';
+      const tabKey = area === 'inbox' ? 'overview' : tabs.some(([key]) => key === area) ? area : 'more';
       for (const tab of shell.querySelectorAll('.sup-tabs button')) {
         if (tab.dataset.tab === tabKey) tab.setAttribute('aria-current', 'page'); else tab.removeAttribute('aria-current');
       }
-      shell.querySelector('[data-sup-back]').hidden = tabKey !== 'more' || area === 'more';
+      const backBtn = shell.querySelector('[data-sup-back]');
+      backBtn.hidden = area !== 'inbox' && (tabKey !== 'more' || area === 'more');
+      backBtn.dataset.area = area === 'inbox' ? 'overview' : 'more';
       const navKey = views.has(area) ? area : 'records';
       for (const button of shell.querySelectorAll('.support-sidebar [data-nav]')) {
         if (button.dataset.nav === navKey) button.setAttribute('aria-current', 'page');
