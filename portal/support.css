@@ -229,3 +229,32 @@
 .act-me p { margin: 0; }
 .act-me .sup-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .act-open { margin-top: 16px; }
+
+/* ---------- التطبيق والتنبيهات ---------- */
+.apps-sum { display: grid; gap: 10px; margin-bottom: 14px; padding: 18px; border-radius: 18px; background: var(--ink-3); }
+.apps-sum p { margin: 0; line-height: 1.6; }
+.apps-sum p b { font-size: 1.9rem; line-height: 1.2; color: var(--gold); }
+.apps-sum .apps-sub, .apps-note { color: var(--text-soft); font-size: .84rem; }
+.apps-sum .btn { margin-top: 4px; min-height: 48px; }
+.apps-bar { height: 8px; border-radius: 8px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.apps-bar i { display: block; height: 100%; border-radius: 8px; background: var(--green); }
+.apps-group { margin-top: 18px; }
+.apps-list { list-style: none; margin: 0; padding: 0; }
+.apps-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.apps-list li:first-child { border-top: 0; }
+.apps-list div { display: grid; gap: 1px; min-width: 0; }
+.apps-list b, .apps-list div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-list div > span, .apps-list small { color: var(--text-soft); font-size: .82rem; line-height: 1.7; }
+.apps-list .btn { min-height: 44px; min-width: 76px; }
+.apps-done { color: var(--text-soft); font-size: .82rem; white-space: nowrap; }
+.apps-note { margin: 20px 0 0; line-height: 1.8; }
+.apps-card { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 12px 18px; border: 0; border-radius: 18px; background: var(--ink-3); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.apps-card span { flex: 1; display: grid; gap: 2px; }
+.apps-card small { color: var(--text-soft); font-size: .84rem; }
+.apps-card svg { flex: none; width: 20px; height: 20px; color: var(--text-soft); }
+.apps-card:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.apps-form { display: grid; gap: 12px; }
+.apps-form p { margin: 0; }
+.apps-form label { display: grid; gap: 6px; }
+.apps-form input, .apps-form textarea { width: 100%; margin: 0; }
+[data-apps-home]:empty { display: none; }

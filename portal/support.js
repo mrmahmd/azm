@@ -42,6 +42,7 @@
     staff_permissions: ['صلاحيات المشرفين', 'user_id,section', null, { user_id: 'حساب المشرف', section: 'القسم' }],
     problems: ['المشاكل'],
     activity: ['آخر النشاطات'],
+    apps: ['التطبيق والتنبيهات'],
     inbox: ['التنبيهات والرسائل'],
     pricing: ['الأكاديمية: المجموعات والمواعيد والأسعار'],
     registration: ['التسجيل'],
@@ -55,7 +56,7 @@
   // القائمة الرئيسية: 7 أقسام حسب الشغل اليومي، والجداول الخام كلها جوه «السجلات المتقدمة»
   const mainNav = [
     ['overview', 'الرئيسية'], ['inbox', 'التنبيهات والرسائل'], ['registration', 'التسجيل'], ['uniforms', 'الزي'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
-    ['problems', 'المشاكل'], ['activity', 'آخر النشاطات'], ['pricing', 'الأكاديمية'], ['records', 'السجلات المتقدمة']
+    ['problems', 'المشاكل'], ['apps', 'التطبيق والتنبيهات'], ['activity', 'آخر النشاطات'], ['pricing', 'الأكاديمية'], ['records', 'السجلات المتقدمة']
   ];
   // شكل التطبيق على الجوال: 4 أقسام في الشريط السفلي، والباقي جوه «المزيد»
   const svg = path => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
@@ -67,6 +68,7 @@
     more: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
     staff: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17c.5-2 2-3 4-3s3.5 1 4 3"/>'),
     problems: svg('<path d="M12 4L3 19h18z"/><path d="M12 10v4M12 16.5v.01"/>'),
+    apps: svg('<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M9.5 11.5l2 2 3.5-4M11 18h2"/>'),
     activity: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
     pricing: svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'),
     records: svg('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3 3 7 3s7-1.3 7-3"/>'),
@@ -77,8 +79,8 @@
     refresh: svg('<path d="M20 12a8 8 0 1 1-2.3-5.7L20 9M20 4v5h-5"/>')
   };
   const tabs = [['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['parents', 'أولياء الأمور'], ['uniforms', 'الزي'], ['more', 'المزيد']];
-  const moreNav = ['activity', 'problems', 'staff', 'pricing', 'records'];
-  const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing', 'activity', 'inbox']);
+  const moreNav = ['apps', 'activity', 'problems', 'staff', 'pricing', 'records'];
+  const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing', 'activity', 'apps', 'inbox']);
   const navigation = [
     ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'uniform_orders', 'profiles', 'activation_codes', 'staff_permissions']],
     ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'player_evaluations', 'announcements']],
@@ -302,11 +304,12 @@
         stat('parents:active', 'اللاعبون النشطون', n(2)) + stat('parents:active', 'الاشتراكات الجارية', n(3)) + '</div>' +
         '<div class="sup-section"><div class="sup-section-head"><h3 class="sup-h">أهم المشاكل</h3>' + (list.length > 5 ? button('كل المشاكل (' + list.length + ')', 'data-area="problems"') : '') + '</div>' +
         (list.length ? issuesHtml(list, 5) : '<p class="support-empty">لا توجد مشكلات حاليًا 👌</p>') + '</div>' +
-        '<div data-act-home></div>' + absencesHtml(absent) +
+        '<div class="sup-section" data-apps-home></div><div data-act-home></div>' + absencesHtml(absent) +
         '<div class="support-quick"><h3>إجراءات سريعة</h3><div class="support-actions">' +
         button('مراجعة طلبات التسجيل', 'data-support-requests', 'btn-gold') + button('إصدار رمز تفعيل', 'data-create-invite') + button('إرسال تنبيه', 'data-ntf-open="center"') +
         button('إضافة مشترك (لوحة المدرب)', 'data-open-coach="new"') + '</div></div>';
       acts.home(body.querySelector('[data-act-home]'));
+      apps.home(body.querySelector('[data-apps-home]'));
     }
 
     function absencesHtml(res) {
@@ -554,7 +557,8 @@
       });
     }
     const acts = window.AZM_SUPPORT_ACTIVITY.create({ sb, profile, current, showDialog, chev: icons.chev, viewAs });
-    const viewFns = { inbox: body => { body.innerHTML = window.AZM_NOTIFY ? window.AZM_NOTIFY.page() : ''; }, overview, registration, uniforms, parents, staff: staffView, more: moreView, activity: body => { loading(body, 'جاري التحميل…'); return acts.view(body); } };
+    const apps = window.AZM_SUPPORT_APPS.create({ sb, profile, current, showDialog, toast, chev: icons.chev, waLink: wa, mobileOf });
+    const viewFns = { inbox: body => { body.innerHTML = window.AZM_NOTIFY ? window.AZM_NOTIFY.page() : ''; }, overview, registration, uniforms, parents, staff: staffView, more: moreView, activity: body => { loading(body, 'جاري التحميل…'); return acts.view(body); }, apps: body => { loading(body, 'جاري التحميل…'); return apps.view(body); } };
 
     async function linkedNames(rows) {
       const lookup = {};
@@ -967,6 +971,8 @@
       if (reload && shell.isConnected) load();
     });
     dialog.addEventListener('cancel', event => { if (current.pending) event.preventDefault(); });
+    shell.addEventListener('click', event => { const link = event.target.closest('a[data-apps-invite]'); if (link) apps.invited(link.dataset.appsInvite); });
+    shell.addEventListener('input', event => apps.input(event.target));
     // ضغطة «إرسال التأكيد» بتسجّل إن الرسالة اتبعتت
     shell.addEventListener('click', event => {
       const link = event.target.closest('a[data-uni-sent]');
@@ -983,7 +989,7 @@
       const button = event.target.closest('button');
       if (!button) return;
       if (button.hasAttribute('data-dialog-close')) { if (!current.pending) dialog.close(); return; }
-      if (acts.click(button, dialog, shell)) return;
+      if (acts.click(button, dialog, shell) || apps.click(button, dialog)) return;
       if (button.hasAttribute('data-sheet')) { rowSheet(button.closest('.sup-card, .sup-row')); return; }
       if (button.dataset.tab && button.dataset.tab === current.area) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
       if (button.dataset.go) {

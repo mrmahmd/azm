@@ -371,13 +371,14 @@
   function audienceText(a) {
     const names = (list, word) => { const hit = (list || []).filter(x => (a.ids || []).includes(x.id)).map(x => x.name); return !hit.length ? word + ' (' + (a.ids || []).length + ')' : hit.slice(0, 2).join('، ') + (a.ids.length > 2 ? ' و' + (a.ids.length - 2) + ' غيرهم' : ''); };
     const o = C.options || {};
+    if (a.to === 'users') return 'ترحيب بالجدد (' + (a.ids || []).length + ')';
     return a.to === 'staff' ? (a.scope === 'all' ? 'كل الطاقم' : a.scope === 'coaches' ? 'المدربين' : names(o.staff, 'من الطاقم'))
       : a.scope === 'all' ? 'كل المشتركين' : a.scope === 'expiring' ? 'اشتراكهم قرّب يخلص' : a.scope === 'group' ? 'مجموعة ' + names(o.groups, '') : names(o.players, 'لاعبين');
   }
   // في السجل: اسم اللاعب لو واحد، وإلا كلمة عامة
   function shown(m) {
     const a = m.audience, one = a.scope === 'players' && a.ids.length === 1 && C.options && C.options.players.find(p => p.id === a.ids[0]);
-    return text => text.replaceAll('{اللاعب}', one ? one.name.split(' ')[0] : 'اللاعب');
+    return text => text.replaceAll('{اللاعب}', one ? one.name.split(' ')[0] : 'اللاعب').replaceAll('{الاسم}', 'الاسم');
   }
   function logHtml() {
     if (C.logFailed) return '<div class="ntf-empty"><b>تعذّر تحميل السجل</b><button type="button" class="btn btn-ghost btn-sm" data-ntf-tab="log">حاول تاني</button></div>';
