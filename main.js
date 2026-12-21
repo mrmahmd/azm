@@ -1,17 +1,5 @@
-// رابط التسجيل في الأكاديمية: ضع الرابط هنا وستتحدث كل أزرار «سجّل ابنك» تلقائيًا.
-var REGISTRATION_URL = 'https://salla.sa/sorog/أكاديمية-عزم/p235152384';
-
 (function () {
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  /* رابط التسجيل */
-  if (REGISTRATION_URL) {
-    document.querySelectorAll('[data-register]').forEach(function (a) {
-      a.href = REGISTRATION_URL;
-      a.target = '_blank';
-      a.rel = 'noopener';
-    });
-  }
 
   /* قائمة الهاتف */
   var btn = document.querySelector('.menu-btn');

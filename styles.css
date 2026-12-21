@@ -135,7 +135,8 @@ button { font: inherit; }
   color: var(--silver); font-size: 14px; font-weight: 700; text-underline-offset: 5px;
 }
 .hero-details:hover { color: var(--gold); }
-.hero-offer { color: var(--silver); margin-top: 10px; font-size: 13px; }
+.hero-offer { color: var(--silver); margin-top: 10px; font-size: 14px; }
+.hero-offer { display: flex; flex-wrap: wrap; gap: 0 22px; }
 .hero-offer strong { color: var(--gold); }
 
 /* صورة الواجهة جزء من الخلفية: بلا إطار، تذوب أطرافها في اللون الداكن */
@@ -190,8 +191,8 @@ button { font: inherit; }
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
 }
 .price-badge {
-  display: inline-block; background: var(--gold); color: var(--ink); font-weight: 800; font-size: 13px;
-  padding: 5px 14px; border-radius: 999px; margin-bottom: 12px;
+  display: inline-block; line-height: 1.6; background: var(--gold); color: var(--ink); font-weight: 800; font-size: 13px;
+  padding: 3px 14px; border-radius: 999px;
 }
 .price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
 .price-now { color: var(--gold); font-weight: 900; line-height: 1; }
@@ -199,7 +200,23 @@ button { font: inherit; }
 .price-now small { font-size: 1.15rem; font-weight: 700; }
 .price-was { color: var(--silver); font-size: 1rem; }
 .price-was s { text-decoration-color: #e0644f; text-decoration-thickness: 2px; }
-.price-terms { color: var(--silver); font-size: 14px; margin: 8px 0 16px; }
+/* باقتا الاشتراك: الذهبي الممتلئ للباقة الأوفر فقط */
+.plans { display: grid; gap: 16px; }
+.plan { align-content: start; }
+.plan:not(.plan-best) { background: linear-gradient(160deg, #13231b, #0a140f); }
+.plan:not(.plan-best)::after { background: var(--line); }
+.plan:not(.plan-best) .price-now { color: #fff; }
+.plan-name { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: 1.35rem; font-weight: 800; margin-bottom: 10px; }
+.plan .price-now b { font-size: clamp(3.25rem, 13vw, 4.75rem); }
+.plan-save { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 10px; font-weight: 700; color: #7fdca6; }
+.plan-save span { color: var(--silver); font-weight: 500; }
+.plan-cta { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.plan-cta .btn { width: 100%; max-width: 440px; }
+.plan-cta p { color: var(--text-soft); font-size: 14px; }
+.plan-perks { display: grid; gap: 8px; padding: 6px 24px; }
+.plan .price-now small { margin-inline-start: 4px; }
+.plan-perks li { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+.plan-perks svg { width: 20px; height: 20px; color: var(--gold); flex: none; }
 
 .info-stack { display: grid; gap: 18px; }
 .info-card {
@@ -389,7 +406,7 @@ button { font: inherit; }
 .cta h2 { font-size: clamp(1.6rem, 5.5vw, 2.6rem); font-weight: 800; }
 .cta-inner > p:not(.cta-offer):not(.cta-phone) { color: #dfe2e6; margin-top: 12px; }
 .cta-phone { margin-top: 18px; color: var(--silver); }
-.cta-phone a { color: #fff; font-weight: 700; text-decoration: none; border-bottom: 1px solid var(--gold); }
+.cta-phone a { white-space: nowrap; color: #fff; font-weight: 700; text-decoration: none; border-bottom: 1px solid var(--gold); }
 
 /* التذييل */
 .site-footer {
@@ -431,6 +448,9 @@ button { font: inherit; }
 
 /* الشاشات الأكبر */
 @media (min-width: 640px) {
+  .plans { grid-template-columns: 1fr 1fr; }
+  .plan-cta { grid-column: 1 / -1; }
+  .plan-perks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 28px; }
   .wrap { padding-inline: 24px; }
   .coaches { grid-template-columns: repeat(2, 1fr); }
   .footer-grid { grid-template-columns: 1.4fr 1fr 1fr; }
@@ -489,7 +509,8 @@ button { font: inherit; }
   .section { padding: 104px 0; }
   .offer-grid { grid-template-columns: 1fr 1fr; gap: 20px; }
   .offer-grid .info-stack { display: contents; }
-  .price-card { padding: 26px 32px; }
+  .plans { grid-column: 1 / -1; gap: 20px; }
+  .price-card { padding: 28px 32px; }
   .method-grid { grid-template-columns: .85fr 1.15fr; gap: 64px; }
   .gallery-section { padding-top: 36px; }
   .coaches { grid-template-columns: repeat(3, 1fr); }
