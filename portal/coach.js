@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  const MONTHS_LABEL = { 1: 'شهر', 2: 'شهران', 6: '6 أشهر', 12: 'سنة' };
+  const MONTHS_LABEL = { 1: 'شهر', 2: 'شهران', 3: '3 أشهر', 6: '6 أشهر', 12: 'سنة' };
   const METHOD = { salla: 'سلة', cash: 'نقدًا', card: 'بطاقة' };
   const UI = window.AZM_APP_UI;
   // أقسام الشريط السفلي على الجوال، والباقي في «المزيد»
@@ -1601,7 +1601,7 @@
         const locked = (sub.freezes || []).length > 0, noAmount = !sub.item_id;
         holder.innerHTML = chips([['paid', 'مدفوع'], ['free', 'مجاني']], free ? 'free' : 'paid') +
           '<div class="c-item"><div class="form-grid two">' +
-          '<div class="field"><label>المدة</label><select name="months">' + [1, 2, 6, 12].map(n => '<option value="' + n + '"' + (n === (sub.months || 1) ? ' selected' : '') + '>' + MONTHS_LABEL[n] + '</option>').join('') + '</select></div>' +
+          '<div class="field"><label>المدة</label><select name="months">' + [1, 2, 3, 6, 12].map(n => '<option value="' + n + '"' + (n === (sub.months || 1) ? ' selected' : '') + '>' + MONTHS_LABEL[n] + '</option>').join('') + '</select></div>' +
           '<div class="field"' + (noAmount ? ' hidden' : '') + '><label>قيمة الاشتراك (ريال)</label><input name="amount" type="number" min="0" max="100000" step="1" inputmode="numeric" value="' + (sub.amount != null ? Number(sub.amount) : '') + '"></div>' +
           '<div class="field"><label>البداية</label><input name="start" type="date" value="' + sub.start_date + '"' + (locked ? ' disabled' : '') + '></div>' +
           '<div class="field"><label>النهاية</label><input name="end" type="date" value="' + sub.end_date + '"' + (locked ? ' disabled' : '') + '><span class="auto">تتحسب من البداية والمدة، ويمكنك تعديلها بيدك.</span></div></div>' +
@@ -1720,7 +1720,7 @@
       const first = st.data?.academyStart && st.data.academyStart > today() ? st.data.academyStart : today();
       const start = (item && item.start_date) || first, months = (item && item.months) || 1;
       return '<div class="c-item" data-row="' + i + '"><div class="c-item-head"><b>الابن ' + (i + 1) + '</b>' + (prefix === 'add' ? '<button type="button" class="btn btn-ghost btn-sm" data-row-remove="' + i + '"' + (i === 0 ? ' hidden' : '') + '>حذف</button>' : '') + '</div>' +
-        '<div class="form-grid two"><div class="field"><label>مدة الاشتراك</label><select name="months">' + [1, 2, 6, 12].map(m => '<option value="' + m + '"' + (m === months ? ' selected' : '') + '>' + MONTHS_LABEL[m] + '</option>').join('') + '</select></div>' +
+        '<div class="form-grid two"><div class="field"><label>مدة الاشتراك</label><select name="months">' + [1, 2, 3, 6, 12].map(m => '<option value="' + m + '"' + (m === months ? ' selected' : '') + '>' + MONTHS_LABEL[m] + '</option>').join('') + '</select></div>' +
         '<div class="field"><label>قيمة الاشتراك (ريال)</label><input name="amount" type="number" min="0" max="100000" step="1" inputmode="numeric" value="' + (item && item.amount != null ? Number(item.amount) : '') + '" placeholder="مثال: 299"></div>' +
         '<div class="field"><label>البداية</label><input name="start" type="date" value="' + start + '"></div>' +
         '<div class="field"><label>النهاية</label><input name="end" type="text" readonly value="' + U.fmt(subEnd(start, months)) + '"><span class="auto">يوم آخر حصة، يتحسب تلقائيًا (12 حصة في الشهر).</span></div></div>' +

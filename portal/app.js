@@ -168,7 +168,7 @@
     request_exists: 'عندك طلب قيد المراجعة.',
     kids_count: 'عدد الأبناء لازم يكون نفس العدد اللي في الطلب.'
   };
-  var MONTHS_LABEL = { 1: 'شهر', 2: 'شهران', 6: '6 أشهر', 12: 'سنة' };
+  var MONTHS_LABEL = { 1: 'شهر', 2: 'شهران', 3: '3 أشهر', 6: '6 أشهر', 12: 'سنة' };
   // رقم الطلب: سلة أرقام، والكاش AZM-1001 (ولو كتب 1001 بس المنصة تفهمه)
   function cleanOrder(v) {
     var x = toDigits(v).toUpperCase().replace(/[\s#]/g, '');
@@ -297,7 +297,7 @@
     return card(head(null, '', 'أهلًا ' + esc(profile.full_name.split(' ')[0] || ''), 'حسابك مفعّل كـ<b>' + ROLE_NAMES[profile.role] + '</b>.') +
       '<div class="notice-box reject-box" style="border-color:rgba(76,195,255,.45);background:rgba(76,195,255,.08)"><span style="color:var(--blue)">قريبًا</span><p>لوحة ' + ROLE_NAMES[profile.role] + ' قيد التجهيز، وتظهر هنا أول ما تكتمل.</p></div>' + logoutLink());
   }
-  // مدة الاشتراك من تاريخيه: شهر أو شهرين أو 6 شهور أو سنة
+  // مدة الاشتراك من تاريخيه: شهر أو شهرين أو 3 شهور أو 6 شهور أو سنة
   // مدة الاشتراك بعدد الحصص: الشهر = 12 حصة على أيام تمرين المجموعة (شهر · 12 حصة)
   // ولو مفيش مواعيد للمجموعة نحسبها من التاريخين زي الأول
   function durationLabel(s, slots) {

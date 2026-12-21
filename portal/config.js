@@ -5,7 +5,7 @@ window.AZM_CONFIG = {
   supabaseUrl: 'https://jotfyhrefhwizqmeymuo.supabase.co',
   supabaseKey: 'sb_publishable_gZqTYRHr82jw9ZcQ_LIzFw_IHO80x86',
   usernameDomain: '@users.azm.invalid',
-  sallaUrl: 'https://salla.sa/sorog/أكاديمية-عزم/p235152384',
+  sallaUrl: 'https://salla.sa/sorog/اشتراك-أكاديمية-عزم-لكرة-القدم-شهر-أو-3-شهور/p586295076',
   academyWhatsapp: '966537361173',
   // الزي الرياضي: صفحة المنتج في سلة، ورقم الدعم الفني لمشاكل رقم الطلب
   uniformUrl: 'https://salla.sa/sorog/الزي-الرياضي-أكاديمية-عزم/p281073959',

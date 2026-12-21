@@ -360,7 +360,7 @@
     }
 
     const methodNames = { salla: 'سلة', cash: 'نقدًا', card: 'بطاقة', transfer: 'تحويل' };
-    const monthsNames = { 1: 'شهر', 2: 'شهران', 6: 'ستة أشهر', 12: 'سنة' };
+    const monthsNames = { 1: 'شهر', 2: 'شهران', 3: 'ثلاثة أشهر', 6: 'ستة أشهر', 12: 'سنة' };
     const finStates = { unregistered: ['مدفوع ولم يسجّل وليّ الأمر', 'warn'], waiting: ['بانتظار التفعيل أو المجموعة', 'info'], upcoming: ['لم يبدأ بعد', 'info'], live: ['ساري', 'ok'], ended: ['منتهٍ', 'off'] };
     const incomeKinds = { funding: 'تمويل ودعم', subscription: 'اشتراك (قبل المنصة)', other: 'إيراد آخر' };
     const F = window.AZM_FINANCE;
