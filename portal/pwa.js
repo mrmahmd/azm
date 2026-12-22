@@ -67,7 +67,7 @@
   function versions(doc) { return [].map.call(doc.querySelectorAll('script[src*="?v="], link[href*="?v="]'), function (n) { return n.getAttribute('src') || n.getAttribute('href'); }).filter(function (u) { return !/^https?:/.test(u); }).join('|'); }
   var current = versions(document), checked = Date.now();
   function check() {
-    if (document.hidden || !navigator.onLine || !update.hidden || Date.now() - checked < 10 * 60e3) return;
+    if (document.hidden || !navigator.onLine || !update.hidden || Date.now() - checked < 60e3) return;
     checked = Date.now();
     fetch(scope, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (html) {
       var next = html && versions(new DOMParser().parseFromString(html, 'text/html'));
@@ -75,7 +75,7 @@
     }).catch(function () { /* نجرب المرة الجاية */ });
   }
   document.addEventListener('visibilitychange', check);
-  setInterval(check, 30 * 60e3);
+  setInterval(check, 10 * 60e3);
 
   /* ---------- شاشة افتتاح الآيفون (أندرويد يعملها من manifest) ---------- */
   if (ios && !installed) {
