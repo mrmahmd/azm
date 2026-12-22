@@ -49,13 +49,14 @@
     uniforms: ['الزي الرياضي'],
     uniform_orders: ['طلبات الزي', 'created_at', 'order_no', { order_no: 'رقم الطلب', size: 'المقاس', status: 'الحالة', amount: 'المبلغ', player_id: 'اللاعب', parent_id: 'ولي الأمر', reject_reason: 'سبب الرفض', created_at: 'تاريخ الطلب', confirmed_at: 'تاريخ التأكيد', confirmed_by: 'أكّده', notified_at: 'إرسال التأكيد', delivered_at: 'تاريخ التسليم', delivered_by: 'سلّمه' }],
     parents: ['أولياء الأمور'],
+    trials: ['طلبات الحصة المجانية'],
     more: ['المزيد'],
     staff: ['الطاقم'],
     settings: ['إعدادات المنصة', 'key', 'key', { key: 'الإعداد', value: 'القيمة', updated_at: 'آخر تعديل', updated_by: 'عدّله' }]
   };
   // القائمة الرئيسية: 7 أقسام حسب الشغل اليومي، والجداول الخام كلها جوه «السجلات المتقدمة»
   const mainNav = [
-    ['overview', 'الرئيسية'], ['inbox', 'التنبيهات والرسائل'], ['registration', 'التسجيل'], ['uniforms', 'الزي'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
+    ['overview', 'الرئيسية'], ['inbox', 'التنبيهات والرسائل'], ['registration', 'التسجيل'], ['trials', 'طلبات الحصة المجانية'], ['uniforms', 'الزي'], ['parents', 'أولياء الأمور'], ['staff', 'الطاقم'],
     ['problems', 'المشاكل'], ['apps', 'التطبيق والتنبيهات'], ['activity', 'آخر النشاطات'], ['pricing', 'الأكاديمية'], ['records', 'السجلات المتقدمة']
   ];
   // شكل التطبيق على الجوال: 4 أقسام في الشريط السفلي، والباقي جوه «المزيد»
@@ -66,6 +67,7 @@
     parents: svg('<circle cx="9" cy="8" r="3.5"/><path d="M3 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M16 5a3.5 3.5 0 0 1 0 6.5M18 15c2 .7 3 2.5 3.3 5"/>'),
     uniforms: svg('<path d="M8 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5-3a4 4 0 0 1-8 0z"/>'),
     more: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+    trials: svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>'),
     staff: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="10" r="2.5"/><path d="M8 17c.5-2 2-3 4-3s3.5 1 4 3"/>'),
     problems: svg('<path d="M12 4L3 19h18z"/><path d="M12 10v4M12 16.5v.01"/>'),
     apps: svg('<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M9.5 11.5l2 2 3.5-4M11 18h2"/>'),
@@ -79,8 +81,8 @@
     refresh: svg('<path d="M20 12a8 8 0 1 1-2.3-5.7L20 9M20 4v5h-5"/>')
   };
   const tabs = [['overview', 'الرئيسية'], ['registration', 'التسجيل'], ['parents', 'أولياء الأمور'], ['uniforms', 'الزي'], ['more', 'المزيد']];
-  const moreNav = ['apps', 'activity', 'problems', 'staff', 'pricing', 'records'];
-  const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing', 'activity', 'apps', 'inbox']);
+  const moreNav = ['trials', 'apps', 'activity', 'problems', 'staff', 'pricing', 'records'];
+  const views = new Set(['more', 'overview', 'registration', 'uniforms', 'parents', 'staff', 'problems', 'pricing', 'activity', 'apps', 'inbox', 'trials']);
   const navigation = [
     ['التسجيل والحسابات', ['salla_orders', 'registration_requests', 'request_players', 'uniform_orders', 'profiles', 'activation_codes', 'staff_permissions']],
     ['الأكاديمية', ['players', 'groups', 'group_slots', 'subscriptions', 'payments', 'sessions', 'attendance', 'player_evaluations', 'announcements']],
@@ -171,7 +173,7 @@
     return list.join(',');
   }
 
-  function open({ sb, profile, root, toast, requests, newPlayers, viewAs, coach, area: startArea }) {
+  function open({ sb, profile, root, toast, ui, requests, newPlayers, viewAs, coach, area: startArea }) {
     // كل انتقال لقسم يضيف خطوة في سجل المتصفح، فزر الرجوع يرجّع للقسم اللي قبله
     const go = area => { window.AZM_NAV?.push({ kind: 'support', area }); return load(area); };
     if (profile.role !== 'support' || profile.status !== 'active') return Promise.resolve();
@@ -196,6 +198,7 @@
     const dialog = shell.querySelector('dialog');
 
     function heading(title, actions) {
+      shell.dataset.view = current.area;
       shell.querySelector('.sup-appbar h1').textContent = (mainNav.find(([key]) => key === current.area) || [0, title])[1];
       content.innerHTML = '<header class="support-title"><h2>' + title + '</h2><div class="support-actions">' +
         (actions || '') + '<button type="button" class="btn btn-ghost btn-sm" data-support-refresh>تحديث</button>' +
@@ -207,7 +210,7 @@
     function loading(body, text) { body.innerHTML = '<p class="sup-loading">' + text + '</p><div class="sup-skel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>'; }
     function setCount(area, n) {
       counts[area] = n;
-      for (const [key, value] of [[area, n], ['more', counts.problems]]) {
+      for (const [key, value] of [[area, n], ['more', (counts.problems || 0) + (counts.trials || 0)]]) {
         const em = shell.querySelector('.sup-tabs [data-tab="' + key + '"] em');
         if (em) em.textContent = value || '';
       }
@@ -285,7 +288,8 @@
         findProblems(),
         // غياب آخر 3 أيام: الدعم يطمّن على اللاعب برسالة جاهزة (الرسائل عند الدعم بس)
         sb.from('attendance').select('session_id, player_id, status, excuse, recorded_at, session:sessions(date, start_time, is_cancelled, group:groups(name)), player:players(full_name, parent:profiles!players_parent_id_fkey(full_name, username, phone))')
-          .eq('status', 'absent').gte('recorded_at', since).order('recorded_at', { ascending: false }).limit(40)
+          .eq('status', 'absent').gte('recorded_at', since).order('recorded_at', { ascending: false }).limit(40),
+        loadTrials().catch(e => console.error(e))
       ]);
       const n = i => counts[i].error ? '—' : counts[i].count ?? 0;
       const { list, failed, pending, locked } = found;
@@ -297,6 +301,7 @@
         '<h3 class="sup-h">يحتاج إلى إجراء</h3><div class="support-stats sup-todo">' +
         stat('registration:pending', 'طلبات بانتظار التفعيل', n(0), n(0) ? 'warn' : '') +
         stat('registration:waiting', 'طلبات لم يسجّل بها وليّ الأمر', n(1), n(1) ? 'info' : '') +
+        stat('trials', 'طلبات حصة مجانية بانتظار المراجعة', trialRes ? trialNew() : '—', trialRes && trialNew() ? 'warn' : '') +
         stat('uniforms:pending', 'طلبات زي بانتظار التأكيد', n(4), n(4) ? 'warn' : '') +
         stat('parents:locked', 'حسابات مقفولة', locked, locked ? 'bad' : '') +
         stat('problems', 'المشاكل' + (urgent ? ' (' + urgent + ' عاجل)' : ''), list.length, urgent ? 'bad' : '') + '</div>' +
@@ -558,7 +563,31 @@
     }
     const acts = window.AZM_SUPPORT_ACTIVITY.create({ sb, profile, current, showDialog, chev: icons.chev, viewAs });
     const apps = window.AZM_SUPPORT_APPS.create({ sb, profile, current, showDialog, toast, chev: icons.chev, waLink: wa, mobileOf });
-    const viewFns = { inbox: body => { body.innerHTML = window.AZM_NOTIFY ? window.AZM_NOTIFY.page() : ''; }, overview, registration, uniforms, parents, staff: staffView, more: moreView, activity: body => { loading(body, 'جاري التحميل…'); return acts.view(body); }, apps: body => { loading(body, 'جاري التحميل…'); return apps.view(body); } };
+    /* ---------- «طلبات الحصة المجانية»: نفس قائمة الكابتن المسؤول ---------- */
+    let trialRes = null, trialGroups = [];
+    const trialNew = () => (trialRes?.rows || []).filter(r => r.status === 'new').length;
+    async function loadTrials() {
+      const { data, error } = await sb.rpc('trial_list');
+      if (error) { trialRes = null; throw error; }
+      trialRes = data;
+      const n = trialNew(), b = shell.querySelector('.support-sidebar [data-area="trials"]');
+      setCount('trials', n);
+      if (b) b.innerHTML = 'طلبات الحصة المجانية' + (n ? ' <em class="support-count">' + n + '</em>' : '');
+    }
+    const trialUi = window.AZM_TRIALS.create({
+      sb, ui, heading: false, sender: () => 'الدعم الفني', groups: () => trialGroups,
+      groupLabel: id => 'مجموعة ' + (trialGroups.find(g => g.id === id) || {}).name,
+      data: () => trialRes, reload: () => trials(content.querySelector('.support-body')), changed: () => paintTrials()
+    });
+    function paintTrials() { if (current.area === 'trials') content.querySelector('.support-body').innerHTML = trialUi.view(); }
+    async function trials(body) {
+      if (!body.firstChild) loading(body, 'جاري التحميل…');
+      const [, groups] = await Promise.all([loadTrials(), sb.from('groups').select('id, name').eq('is_active', true)]);
+      trialGroups = groups.data || [];
+      paintTrials();
+    }
+
+    const viewFns = { trials, inbox: body => { body.innerHTML = window.AZM_NOTIFY ? window.AZM_NOTIFY.page() : ''; }, overview, registration, uniforms, parents, staff: staffView, more: moreView, activity: body => { loading(body, 'جاري التحميل…'); return acts.view(body); }, apps: body => { loading(body, 'جاري التحميل…'); return apps.view(body); } };
 
     async function linkedNames(rows) {
       const lookup = {};
@@ -990,6 +1019,7 @@
       if (!button) return;
       if (button.hasAttribute('data-dialog-close')) { if (!current.pending) dialog.close(); return; }
       if (acts.click(button, dialog, shell) || apps.click(button, dialog)) return;
+      if (trialUi.click(button)) return;
       if (button.hasAttribute('data-sheet')) { rowSheet(button.closest('.sup-card, .sup-row')); return; }
       if (button.dataset.tab && button.dataset.tab === current.area) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
       if (button.dataset.go) {
@@ -1036,7 +1066,7 @@
       if (button.dataset.area) go(button.dataset.area);
       if (button.hasAttribute('data-support-refresh')) load();
       if (button.hasAttribute('data-support-requests')) {
-        requests().catch(() => { open({ sb, profile, root, toast, requests, newPlayers, viewAs }); toast('تعذر تحميل الطلبات'); });
+        requests().catch(() => { open({ sb, profile, root, toast, ui, requests, newPlayers, viewAs, coach }); toast('تعذر تحميل الطلبات'); });
       }
       if (button.dataset.step) { current.page += Number(button.dataset.step); load(); }
       if (button.dataset.detail !== undefined) {
@@ -1204,6 +1234,7 @@
     }
     findProblems().then(r => setProblemCount(r.list.length, r.pending), () => {});
     uniCount();
+    if ((startArea || 'overview') !== 'overview' && startArea !== 'trials') loadTrials().catch(e => console.error(e));
     return load(startArea || 'overview');
   }
 

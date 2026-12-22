@@ -258,3 +258,5 @@
 .apps-form label { display: grid; gap: 6px; }
 .apps-form input, .apps-form textarea { width: 100%; margin: 0; }
 [data-apps-home]:empty { display: none; }
+
+.support-sidebar [data-area="trials"] { font-size: 13px; white-space: nowrap; letter-spacing: -.1px; }

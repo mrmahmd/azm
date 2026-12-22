@@ -1146,4 +1146,4 @@ button.att-cell:hover { transform: translateY(-1px); border-color: rgba(213, 166
 .trial-facts a { color: var(--gold); }
 #modal-root .trial-msg { min-height: 250px; line-height: 1.8; }
 #modal-root #trial-slot { padding-inline: 12px; font-size: 14.5px; }
-.coach-shell[data-view="trials"] .sup-appbar h1 { font-size: 16px; }
+.coach-shell[data-view="trials"] .sup-appbar h1, .support-shell[data-view="trials"] .sup-appbar h1 { font-size: 16px; }

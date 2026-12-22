@@ -554,7 +554,7 @@
       return false;
     }
     if (profile.role === 'support') {
-      if (['registration', 'uniforms', 'problems', 'parents', 'apps', 'inbox'].indexOf(to) < 0) return false;
+      if (['registration', 'trials', 'uniforms', 'problems', 'parents', 'apps', 'inbox'].indexOf(to) < 0) return false;
       navPush({ kind: 'support', area: to }); openSupport(to); return;
     }
     if (profile.role === 'super_admin' && ['finance', 'reports', 'players', 'uniforms', 'inbox'].indexOf(to) >= 0) { var st = { kind: 'super', tab: to }; navPush(st); applyState(st); return; }
@@ -795,7 +795,7 @@
     return window.AZM_COACH.open({ sb: sb, profile: profile, root: $('app'), ui: UI, section: section, preview: Boolean(viewing) });
   }
   function openSupport(area) {
-    return window.AZM_SUPPORT.open({ sb: sb, profile: profile, root: $('app'), toast: toast, area: area,
+    return window.AZM_SUPPORT.open({ sb: sb, profile: profile, root: $('app'), toast: toast, ui: UI, area: area,
       requests: function () { navPush({ kind: 'staff', view: 'requests' }); return loadCoachRequests(); },
       newPlayers: function () { navPush({ kind: 'coach', section: 'alerts' }); return openCoach('alerts'); },
       coach: function (section) { navPush({ kind: 'coach', section: section }); return openCoach(section); },
