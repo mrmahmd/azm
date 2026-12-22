@@ -136,7 +136,7 @@
   // الأيقونة لو العنوان بيبدأ بإيموجي تبقى هي، وإلا من نوع الرسالة
   function face(m) { const e = /^(\p{Extended_Pictographic}\uFE0F?)\s*/u.exec(m.title); return { icon: e ? e[1] : ICON[m.kind] || BELL, title: e ? m.title.slice(e[0].length) : m.title }; }
   // الصفوف بتتجمّع بالأيام، واللي له شاشة بيتفتح بالضغط
-  const PLACE = { schedule: 'المواعيد', progress: 'الحضور والتقييم', subscription: 'الاشتراك', uniform: 'الزي', alerts: 'التفاصيل', attendance: 'تسجيل الحضور', reports: 'التقييمات', uniforms: 'الزي', registration: 'طلبات التسجيل', problems: 'المشاكل', apps: 'التطبيق والتنبيهات', finance: 'المالية', players: 'اللاعبين' };
+  const PLACE = { schedule: 'المواعيد', progress: 'الحضور والتقييم', subscription: 'الاشتراك', uniform: 'الزي', alerts: 'التفاصيل', attendance: 'تسجيل الحضور', reports: 'التقييمات', uniforms: 'الزي', registration: 'طلبات التسجيل', problems: 'المشاكل', apps: 'التطبيق والتنبيهات', finance: 'المالية', players: 'اللاعبين', trials: 'طلبات الحصة المجانية' };
   function rowHtml(m) {
     const f = face(m), place = PLACE[m.go], tag = place ? 'button' : 'div';
     return '<li><' + tag + (place ? ' type="button" data-ntf-read="' + esc(m.id) + '"' : '') + ' class="ntf-row' + (m.seen && !fresh.has(m.id) ? '' : ' new') + '"><i>' + f.icon + '</i><span><b>' + esc(f.title) + '</b><p>' + esc(m.body) + '</p><small>' + (m.by ? esc(m.by) + ' · ' : '') + when(m.at) + '</small>' +
@@ -257,7 +257,7 @@
 
   /* ---------- الإعدادات ---------- */
   const TYPES = staff
-    ? [['s_request', 'طلبات التسجيل', 'طلب جديد أو مشترك اتفعّل', ['support', 'coach']], ['s_player', 'مشترك من المدرب', 'لما المدرب يضيف مشترك جديد', ['support']], ['s_app', 'تثبيت التطبيق', 'لما مشترك أو حد من الطاقم يثبّته', ['support']], ['s_uniform', 'الزي', 'طلب للتأكيد أو زي للتسليم', ['support', 'coach']], ['s_excuse', 'أعذار الغياب', 'لما ولي أمر يبعت عذر', ['coach']], ['s_eval', 'التقييمات', 'تذكير باللاعبين المستنيين تقييم', ['coach']]]
+    ? [['s_request', 'طلبات التسجيل', 'طلب جديد أو مشترك اتفعّل', ['support', 'coach']], ['s_player', 'مشترك من المدرب', 'لما المدرب يضيف مشترك جديد', ['support']], ['s_app', 'تثبيت التطبيق', 'لما مشترك أو حد من الطاقم يثبّته', ['support']], ['s_trial', 'الحصة المجانية', 'لما زائر يحجز من الموقع', ['coach']], ['s_uniform', 'الزي', 'طلب للتأكيد أو زي للتسليم', ['support', 'coach']], ['s_excuse', 'أعذار الغياب', 'لما ولي أمر يبعت عذر', ['coach']], ['s_eval', 'التقييمات', 'تذكير باللاعبين المستنيين تقييم', ['coach']]]
     : [['reminder', 'تذكير التمرين', 'قبل الموعد بساعتين'], ['absence', 'الغياب', 'لو ابنك غاب عن التمرين'], ['evaluation', 'التقييمات', 'أول ما الكابتن ينشر تقييم'], ['subscription', 'الاشتراك', 'قبل ما يخلص بـ 3 أيام'], ['uniform', 'الزي الرياضي', 'لما يتأكد ويبقى جاهز'], ['news', 'الإعلانات', 'أخبار الأكاديمية ومجموعة ابنك']];
   function deviceRow() {
     const text = {

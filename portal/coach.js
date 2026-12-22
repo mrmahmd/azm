@@ -19,6 +19,7 @@
     ['news', 'الإعلانات', '<path d="M3 11v3a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M17 9a4 4 0 0 1 0 6"/>'],
     ['uniforms', 'الزي', '<path d="M8 3 3.5 5.5 2 10l3 1.2V21h14v-9.8L22 10l-1.5-4.5L16 3c-.6 1.6-2.1 2.6-4 2.6S8.6 4.6 8 3z"/>'],
     ['payments', 'مدفوعاتي', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'],
+    ['trials', 'طلبات الحصة المجانية', '<path d="M3 8a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a1.5 1.5 0 0 0 0 3V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a1.5 1.5 0 0 0 0-3z"/><path d="M15 7v2M15 11v2M15 15v2"/>'],
     ['manage', 'إدارة اللاعبين', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5 1.4 0 2.7.4 3.8 1.1"/><circle cx="18" cy="17" r="2.5"/><path d="M18 12.5v2M18 19.5v2M13.5 17h2M20.5 17h2"/>']
   ];
   const KIDS_ICON = '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><circle cx="12" cy="12" r="2.3"/><path d="M8 18c.6-2 2-3 4-3s3.4 1 4 3"/>';
@@ -125,7 +126,8 @@
       ]);
       // إدارة لاعبين الأكاديمية كلها (شادي، إعداد player_managers): القائمة من دالة بتشوف كل المجموعات
       const canManage = !manageSet.error && manageSet.data === true;
-      const [manage, absences] = canManage ? await Promise.all([sb.rpc('manage_players'), sb.rpc('manage_absences')]) : [null, null];
+      const [manage, absences, trials] = canManage ? await Promise.all([sb.rpc('manage_players'), sb.rpc('manage_absences'), sb.rpc('trial_list')]) : [null, null, null];
+      if (trials && trials.error) console.error(trials.error);
       if (absences && absences.error) console.error(absences.error);
       if (manage && manage.error) console.error(manage.error);
       if (uniforms.error) console.error(uniforms.error);
@@ -170,6 +172,7 @@
         canViewExpenses: Array.isArray(expenseSet.data?.value) && expenseSet.data.value.includes(profile.id),
         sessions: mySessions, evals: reports.error ? [] : reports.data, evalsOff: Boolean(reports.error), news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data,
         absences: absences && !absences.error ? absences.data || [] : [],
+        trials: trials && !trials.error ? trials.data : null,
         canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [],
         uniformPrice: Number(priceSet && !priceSet.error && priceSet.data ? priceSet.data.value : 99) || 99 };
     }
@@ -209,6 +212,10 @@
     function alerts(d) {
       const list = [];
       const add = (level, title, detail, actions) => list.push({ level, title, detail, actions: actions.filter(Boolean) });
+      const trials = trialNew(d);
+      if (trials.length) add('high', trials.length === 1 ? 'طلب حصة مجانية من ' + trials[0].parent_name : trials.length + ' طلبات حصة مجانية بانتظار المراجعة',
+        'أقدم طلب: ' + trials[0].kid_name + '، ' + dayName(trials[0].date) + '، سجّل ' + trialAgo(trials[0].created_at) + '.',
+        [{ label: 'مراجعة الطلبات', run: () => { st.trialFilter = 'new'; go('trials'); if (trials.length === 1) trialModal(trials[0].id); }, primary: true }]);
       for (const o of d.orders) {
         if (!canStart(o)) continue;
         const waiting = (o.order_items || []).filter(i => i.player_id && !i.subscription_id);
@@ -281,8 +288,8 @@
       const d = st.data;
       if (st.section === 'home' && d) body = '<ntf-card></ntf-card>' + body;
       const nNew = d ? d.orders.filter(o => o.status === 'available').length : 0;
-      const shown = SECTIONS.filter(([key]) => key !== 'manage' || d?.canManage);
-      const count = key => key === 'new' ? nNew : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : key === 'reports' && d && E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due).length : 0;
+      const shown = SECTIONS.filter(([key]) => (key !== 'manage' && key !== 'trials') || d?.canManage);
+      const count = key => key === 'new' ? nNew : key === 'trials' ? trialNew(d).length : key === 'uniforms' && d ? d.uniforms.filter(u => u.status === 'confirmed').length : key === 'reports' && d && E && !d.evalsOff ? d.myPlayers.filter(p => evalState(d, p).due).length : 0;
       const name = (key, label) => key === 'payments' && d?.canViewExpenses ? 'المالية' : label;
       const here = st.section === 'expenses' || st.section === 'custody' ? 'payments' : st.section;
       const nav = shown.map(([key, label, path]) => {
@@ -295,7 +302,7 @@
         appBar = UI.bar({ title: cur ? name(cur[0], cur[1]) : 'المزيد', back: inTabs || here === 'more' ? '' : 'data-coach-section="' + (here === 'alerts' ? 'home' : 'more') + '"', refresh: 'data-coach-refresh',
           extra: here === 'alerts' ? '' : '<button type="button" class="app-bell" data-coach-section="alerts" aria-label="التنبيهات والرسائل">' + icon(shown.find(s => s[0] === 'alerts')[2]) + '<ntf-count></ntf-count></button>' });
         appTabs = UI.tabs({ attr: 'data-coach-section', current: inTabs ? here : here === 'alerts' ? 'home' : 'more',
-          items: APP_TABS.map(([key, label]) => [key, label, icon(shown.find(s => s[0] === key)[2]), count(key)]).concat([['more', 'المزيد', UI.icons.more, count('new') + count('uniforms')]]) });
+          items: APP_TABS.map(([key, label]) => [key, label, icon(shown.find(s => s[0] === key)[2]), count(key)]).concat([['more', 'المزيد', UI.icons.more, count('new') + count('uniforms') + count('trials')]]) });
         if (here === 'more') body = UI.more({ name: profile.full_name, role: (U.ROLE_NAMES[profile.role] || '') + ' · ' + profile.username, attr: 'data-coach-section',
           items: rest.map(([key, label, path]) => [key, name(key, label), icon(path), count(key)]),
           extra: (window.AZM_NOTIFY ? UI.moreRow('data-ntf-open="center"', 'إرسال تنبيه', window.AZM_NOTIFY.SEND) : '') + (d?.myKids?.length ? UI.moreRow('data-my-kids', 'أبنائي', icon(KIDS_ICON)) : '') + (isSupport ? UI.moreRow('data-support-home', 'لوحة الدعم الفني', UI.icons.back) : '') });
@@ -388,6 +395,91 @@
       const before = [['todo', 'المهام', list.filter(a => a.level !== 'low').length, todo]];
       if (canSend() && d.manage) { const f = followRows(d); before.push(['follow', 'المتابعة', f.renew.length + f.absent.length, followHtml(f)]); }
       return window.AZM_NOTIFY.page({ before });
+    }
+    /* ---------- «طلبات الحصة المجانية» (لشادي والدعم): الأقدم أولًا، مراجعة ثم موافقة ثم رسالة واتساب ---------- */
+    const trialNew = d => (d?.trials?.rows || []).filter(r => r.status === 'new');
+    const trialAge = n => n + (n <= 10 ? ' سنوات' : ' سنة');
+    const trialTime = s => 'من ' + U.t12(s.start).replace(/ [صم]$/, '') + ' إلى ' + U.t12(s.end).replace(/ ص$/, ' صباحًا').replace(/ م$/, ' مساءً');
+    const trialPast = r => new Date(r.date + 'T' + r.start) < new Date();
+    function trialAgo(at) {
+      const m = Math.max(0, Math.round((Date.now() - new Date(at)) / 6e4)), h = Math.round(m / 60), days = Math.round(h / 24);
+      return m < 2 ? 'الآن' : m < 60 ? 'منذ ' + m + ' دقيقة' : h < 24 ? 'منذ ' + (h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + (h <= 10 ? ' ساعات' : ' ساعة')) : 'منذ ' + (days === 1 ? 'يوم' : days === 2 ? 'يومين' : days + (days <= 10 ? ' أيام' : ' يومًا'));
+    }
+    function trialGroup(age) {
+      let best = null;
+      for (const g of st.data.allGroups) { const n = parseInt((g.name.match(/\d+/) || [])[0], 10); if (n && age < n && (!best || n < best.n)) best = { id: g.id, n }; }
+      return best ? groupLabel(best.id, true) : '';
+    }
+    function trialText(r) {
+      const kid = r.kid_name.split(' ')[0];
+      return 'السلام عليكم ورحمة الله ' + r.parent_name + ' 🌟\nمعك ' + sender() + ' من أكاديمية عزم لكرة القدم ⚽\n\n' +
+        'يسعدني أبشّرك: تم تأكيد الحصة الأولى المجانية لبطلنا *' + r.kid_name + '* 🎉\n\n' +
+        '📅 *' + dayName(r.date) + '*\n⏰ ' + trialTime(r) + '\n📍 ملعب الأكاديمية، ' + U.VENUE + '\n' + U.MAP_URL + '\n\n' +
+        'مكان ' + kid + ' محجوز معنا. بيتعرّف على المدربين وزملائه، ويعيش تدريبًا كاملًا بأجواء كلها حماس ومهارة وروح فريق 💪\n\n' +
+        'قبل ما تجون:\n✅ ملابس وحذاء رياضي مريح\n✅ قارورة ماء\n✅ الحضور قبل الموعد بـ 10 دقائق\n\n' +
+        'يشرّفنا حضوركم، ومتحمسين نشوف ' + kid + ' في الملعب 💚\n' +
+        'رد علينا بكلمة «تم» لتأكيد الحضور، ولو الموعد ما يناسبكم بلّغني وأرتّب لكم موعدًا ثانيًا.\n\n' +
+        '*أكاديمية عزم* | مهارة في الملعب، وقيم في الحياة';
+    }
+    function viewTrials(d) {
+      const all = d.trials?.rows;
+      if (!all) return '<h2 class="page-title">طلبات الحصة المجانية</h2><p class="empty">تعذّر تحميل الطلبات. اضغط «تحديث».</p>';
+      const f = st.trialFilter || 'new', list = all.filter(r => r.status === f);
+      const empty = { new: 'لا توجد طلبات بانتظار المراجعة 👌', approved: 'لم توافق على أي طلب بعد.', closed: 'لا توجد طلبات مغلقة.' };
+      return '<h2 class="page-title">طلبات الحصة المجانية</h2><p class="muted app-intro" style="margin-bottom:12px">الطلبات من زر الحجز في الموقع، والأقدم أولًا. اضغط على الطلب لمراجعته والموافقة عليه.</p>' +
+        '<div class="chips" style="margin-bottom:14px">' + [['new', 'بانتظار المراجعة'], ['approved', 'تمت الموافقة'], ['closed', 'مغلق']].map(([k, l]) => {
+          const n = all.filter(r => r.status === k).length;
+          return '<button type="button" data-trial-filter="' + k + '" aria-pressed="' + (f === k) + '"' + (f === k ? ' class="on"' : '') + '>' + l + (n ? ' (' + n + ')' : '') + '</button>';
+        }).join('') + '</div>' +
+        (list.length ? '<ol class="trial-list">' + list.map((r, i) => '<li><button type="button" class="trial-row" data-trial-open="' + r.id + '"><span class="trial-no">' + (i + 1) + '</span>' +
+          '<span class="trial-main"><b>' + esc(r.kid_name) + ' <small>' + trialAge(r.kid_age) + '</small></b><span>' + esc(dayName(r.date)) + '، ' + U.t12(r.start) + '</span><span class="muted">' + esc(r.parent_name) + ' · سجّل ' + trialAgo(r.created_at) + '</span></span>' +
+          (r.status === 'approved' ? badge(r.sent_at ? 'أُرسلت الرسالة' : 'لم تُرسل الرسالة', r.sent_at ? 'ok' : 'warn') : r.status === 'new' && trialPast(r) ? badge('فات موعده', 'bad') : '') + '</button></li>').join('') + '</ol>'
+          : '<p class="empty">' + empty[f] + '</p>');
+    }
+    // خطوة المراجعة، وبعد الموافقة نفس النافذة تعرض رسالة الواتساب
+    function trialModal(id, change) {
+      const r = st.data?.trials?.rows.find(x => x.id === id);
+      if (!r) return;
+      const slots = st.data.trials.slots, keyOf = s => s.date + '|' + s.start, wanted = slots.some(s => keyOf(s) === keyOf(r));
+      const group = trialGroup(r.kid_age), approved = r.status === 'approved' && !change;
+      const row = (k, v) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>';
+      const facts = '<dl class="trial-facts">' + row('الابن', esc(r.kid_name) + '، ' + trialAge(r.kid_age)) + row('ولي الأمر', esc(r.parent_name)) +
+        row('الجوال', '<a class="num" href="tel:' + r.phone + '">' + r.phone + '</a>') + row(r.status === 'approved' ? 'الموعد المؤكد' : 'الموعد المطلوب', esc(dayName(r.date)) + '<br>' + trialTime(r)) +
+        (group ? row('المجموعة حسب العمر', esc(group)) : '') + row('وقت التسجيل', U.fmt(U.iso(new Date(r.created_at))) + '، ' + trialAgo(r.created_at)) + '</dl>';
+      const decide = r.status === 'new' || change;
+      const m = U.modal('<h3>' + (approved ? 'تمت الموافقة على حصة ' + esc(r.kid_name.split(' ')[0]) : change ? 'تغيير موعد ' + esc(r.kid_name.split(' ')[0]) : 'طلب حصة مجانية') + '</h3>' + (approved ? '' : facts) +
+        (decide ? (slots.length ? '<div class="field"><label for="trial-slot">' + (wanted ? 'موعد الحصة' : 'الموعد المطلوب لم يعد متاحًا، اختر موعدًا آخر') + '</label><select id="trial-slot">' + (wanted ? '' : '<option value="">اختر الموعد</option>') +
+          slots.map(s => '<option value="' + keyOf(s) + '"' + (keyOf(s) === keyOf(r) ? ' selected' : '') + '>' + esc(dayName(s.date)) + '، ' + trialTime(s) + '</option>').join('') + '</select></div>' : '<p class="muted">لا توجد مواعيد متاحة خلال الأسبوعين القادمين.</p>') : '') +
+        (approved ? '<p class="muted">' + (r.sent_at ? '✓ فتحت رسالة الواتساب من قبل. تقدر ترسلها مرة أخرى.' : 'باقي ترسل الموافقة لولي الأمر. عدّل الرسالة لو تحب، ثم اضغط الزر.') + '</p>' +
+          '<div class="field" style="margin-top:12px"><label for="trial-msg">الرسالة إلى ' + esc(r.parent_name) + ' <span class="num">' + r.phone + '</span></label><textarea id="trial-msg" class="trial-msg">' + esc(trialText(r)) + '</textarea></div>' : '') +
+        '<p class="form-error" id="trial-error" role="alert"></p><div class="actions">' +
+        (approved ? '<a class="btn btn-wa btn-block" id="trial-wa" target="_blank" rel="noopener" href="' + esc(U.waLink(r.phone, trialText(r))) + '">أرسل الموافقة عبر واتساب</a><button class="btn btn-ghost btn-block" type="button" data-trial-do="change">تغيير الموعد</button>' : '') +
+        (decide && slots.length ? '<button class="btn btn-gold btn-block" type="button" data-trial-do="approved">' + (change ? 'تأكيد الموعد الجديد' : 'موافق') + '</button>' : '') +
+        (r.status === 'closed' ? '<button class="btn btn-gold btn-block" type="button" data-trial-do="new">إرجاع الطلب للمراجعة</button>' : change ? '' : '<button class="btn btn-ghost btn-block" type="button" data-trial-do="closed">إغلاق الطلب</button>') +
+        '<button class="btn btn-ghost btn-block" type="button" data-close>رجوع</button></div>');
+      if (approved) {
+        const link = m.querySelector('#trial-wa'), msg = m.querySelector('#trial-msg');
+        link.focus({ preventScroll: true }); msg.scrollTop = 0;
+        msg.addEventListener('input', () => { link.href = U.waLink(r.phone, msg.value); });
+        link.addEventListener('click', () => {
+          if (preview) return;
+          sb.rpc('trial_sent', { p_id: r.id }).then(res => { if (res.error) { console.error(res.error); return; } r.sent_at = new Date().toISOString(); if (st.section === 'trials') render(true); });
+        });
+      }
+      m.querySelectorAll('[data-trial-do]').forEach(b => b.addEventListener('click', async () => {
+        const to = b.dataset.trialDo, err = m.querySelector('#trial-error');
+        if (to === 'change') { trialModal(id, true); return; }
+        if (preview) { err.textContent = 'هذه معاينة فقط.'; return; }
+        const pick = to === 'approved' ? m.querySelector('#trial-slot').value : '';
+        if (to === 'approved' && !pick) { err.textContent = 'اختر موعد الحصة أولًا.'; return; }
+        U.busy(b, true, 'جاري الحفظ…');
+        const res = await sb.rpc('trial_decide', { p_id: r.id, p_status: to, p_date: pick ? pick.split('|')[0] : null, p_start: pick ? pick.split('|')[1] : null });
+        U.busy(b, false);
+        if (res.error) { console.error(res.error); err.textContent = /slot unavailable/.test(res.error.message) ? 'هذا الموعد لم يعد متاحًا. اضغط «رجوع» ثم «تحديث».' : U.friendly(res.error); return; }
+        if (to !== 'approved') { U.closeModal(); U.toast(to === 'closed' ? 'أُغلق الطلب' : 'رجع الطلب للمراجعة'); }
+        await reload(true);
+        if (to === 'approved') trialModal(id);
+      }));
     }
     function viewNew(d) {
       const filters = [['all', 'الكل'], ['available', 'بانتظار التسجيل'], ['pending', 'بانتظار التفعيل'], ['group', 'ناقص المجموعة'], ['live', 'ساري']];
@@ -1677,7 +1769,7 @@
       });
     }
 
-    const views = { more: () => '', home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses, custody: viewCustody, manage: viewManage };
+    const views = { more: () => '', home: viewHome, alerts: viewAlerts, new: viewNew, players: viewPlayers, attendance: viewAttendance, reports: viewReports, news: viewNews, uniforms: viewUniforms, payments: viewPayments, expenses: viewExpenses, custody: viewCustody, manage: viewManage, trials: viewTrials };
     // كل رسم للوحة يمر من هنا، علشان سلوك التطبيق على الجوال يتركّب على الشاشة الجديدة
     let painted = '';
     function paint(body) {
@@ -1702,7 +1794,7 @@
       if (!silent) paint('<div class="loading"><div><div class="spinner"></div>جاري التحميل…</div></div>' + (UI ? UI.skeleton : ''));
       try {
         st.data = await loadData();
-        if (((st.section === 'expenses' || st.section === 'custody') && !st.data.canViewExpenses) || (st.section === 'manage' && !st.data.canManage)) st.section = 'home';
+        if (((st.section === 'expenses' || st.section === 'custody') && !st.data.canViewExpenses) || ((st.section === 'manage' || st.section === 'trials') && !st.data.canManage)) st.section = 'home';
         expenseState.custody = undefined;
         render(silent === true);
         if (st.section === 'expenses') await loadExpenses();
@@ -1906,7 +1998,7 @@
     /* ---------- الأحداث ---------- */
     function go(section) {
       if ((section === 'expenses' || section === 'custody') && !st.data?.canViewExpenses) return;
-      if (section === 'manage' && !st.data?.canManage) return;
+      if ((section === 'manage' || section === 'trials') && !st.data?.canManage) return;
       if (section !== st.section) U.navPush({ kind: 'coach', section });
       st.section = section;
       if (section !== 'uniforms') st.uniPick = null;
@@ -1921,7 +2013,7 @@
         setTimeout(() => { if (st.section === 'manage') render(); }, 400);
         return;
       }
-      const t = e.target.closest('[data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
+      const t = e.target.closest('[data-trial-open], [data-trial-filter], [data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
         '[data-uni-deliver], [data-uni-filter], [data-uni-pick], [data-uni-save], [data-uni-cancel], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
         '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-eval], [data-coach-evaltab], [data-coach-evalall], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense], [data-coach-custody], [data-manage], [data-wa-player], [data-my-kids]');
       if (!t || t.disabled) return;
@@ -1940,6 +2032,8 @@
         if (!id || entry) custodyModal(kind, entry);
         return;
       }
+      if (t.dataset.trialOpen) { trialModal(t.dataset.trialOpen); return; }
+      if (t.dataset.trialFilter) { st.trialFilter = t.dataset.trialFilter; render(); return; }
       if (t.dataset.waPlayer) { waMenu(t.dataset.waPlayer, t.dataset.waOpen); return; }
       if (t.hasAttribute('data-my-kids')) { U.openMyKids(); return; }
       if (t.dataset.manage) {

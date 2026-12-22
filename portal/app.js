@@ -548,7 +548,7 @@
       navPush({ kind: 'parent', section: to, kid: kid }); openParent(to, kid); return;
     }
     if (profile.role === 'coach') {
-      if (['home', 'alerts', 'attendance', 'reports', 'uniforms', 'players', 'new'].indexOf(to) >= 0) { navPush({ kind: 'coach', section: to }); openCoach(to); return; }
+      if (['home', 'alerts', 'attendance', 'reports', 'uniforms', 'players', 'new', 'trials'].indexOf(to) >= 0) { navPush({ kind: 'coach', section: to }); openCoach(to); return; }
       // تنبيه يخص ابن المدرب
       if (PARENT_GO.indexOf(to) >= 0 && window.AZM_PARENT) { navPush({ kind: 'parent', section: to, kid: kid }); openParent(to, kid); return; }
       return false;

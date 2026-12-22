@@ -1125,3 +1125,25 @@ button.att-cell:hover { transform: translateY(-1px); border-color: rgba(213, 166
 .ev-note-btn:has(+ input:not([hidden])) { display: none; }
 .ev-form input:not([hidden]) { margin-top: 8px; }
 @media (max-width: 420px) { .ev-points { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- طلبات الحصة المجانية ---------- */
+.trial-list { list-style: none; display: grid; gap: 10px; padding: 0; margin: 0; }
+.trial-row {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .035); color: var(--text); font: inherit; text-align: start; cursor: pointer; transition: border-color .2s, background .2s;
+}
+.trial-row:hover { border-color: rgba(213, 166, 62, .6); background: rgba(213, 166, 62, .06); }
+.trial-no { flex: none; min-width: 26px; text-align: center; font-size: 1.2rem; font-weight: 900; color: var(--gold); }
+.trial-main { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: 13.5px; line-height: 1.7; overflow-wrap: anywhere; }
+.trial-main b { font-size: 1rem; font-weight: 800; }
+.trial-main small { font-size: 12.5px; font-weight: 500; color: var(--silver); }
+.trial-main .muted { font-size: 12.5px; }
+.trial-row .st { flex: none; }
+.trial-facts { margin: 10px 0 14px; }
+.trial-facts div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.trial-facts dt { flex: none; color: var(--text-soft); }
+.trial-facts dd { margin: 0; font-weight: 700; text-align: end; overflow-wrap: anywhere; }
+.trial-facts a { color: var(--gold); }
+#modal-root .trial-msg { min-height: 250px; line-height: 1.8; }
+#modal-root #trial-slot { padding-inline: 12px; font-size: 14.5px; }
+.coach-shell[data-view="trials"] .sup-appbar h1 { font-size: 16px; }
