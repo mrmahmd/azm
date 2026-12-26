@@ -101,7 +101,7 @@
       const names = to.slice(0, 4).map(p => p.name).join('، ') + (to.length > 4 ? ' و' + persons(to.length - 4) + ' غيرهم' : ''), staff = group === 'staff';
       showDialog('رسالة الترحيب', '<div class="support-form apps-form"><p>إلى <b>' + esc(names) + '</b></p>' +
         '<label>العنوان<input data-apps-title maxlength="80" value="' + esc(TITLE) + '"></label><label>الرسالة<textarea data-apps-body maxlength="200" rows="4">' + esc(BODY[group]) + '</textarea></label>' +
-        '<p class="muted">{الاسم} تتحوّل إلى الاسم الأول لكل شخص، ورسالة الترحيب تصل لكل شخص مرة واحدة. ومن كان فاتح التطبيق الآن يصله التنبيه بعد 5 دقائق، ليظهر على الجوال.</p>' +
+        '<p class="muted">{الاسم} تتحوّل إلى الاسم الأول لكل شخص، ورسالة الترحيب تصل لكل شخص مرة واحدة. ومن كان فاتح التطبيق الآن تصله الرسالة مع تنبيه الجوال أول ما يخرج منه، أو بعد 5 دقائق.</p>' +
         '<div class="ntf-phone" aria-hidden="true"><div><img src="../assets/app/' + (staff ? 'staff' : 'portal') + '-192.png" alt=""><span><small>' + (staff ? 'عزم – الطاقم' : 'أكاديمية عزم') + ' · الآن</small><b></b><p></p></span></div></div>' +
         '<p class="form-error" role="alert"></p><button type="button" class="btn btn-gold btn-block" data-apps-send>أرسل إلى ' + persons(to.length) + '</button></div>');
       preview(dialog.querySelector('.apps-form'));
