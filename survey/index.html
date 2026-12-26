@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>رأيك في الحصة المجانية | أكاديمية عزم</title>
+  <meta name="description" content="شاركنا رأيك في الحصة المجانية. استبيان قصير لا يأخذ أكثر من دقيقة.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0b1712">
+  <meta property="og:title" content="كيف كانت الحصة المجانية؟ | أكاديمية عزم">
+  <meta property="og:description" content="شاركنا رأيك في دقيقة واحدة.">
+  <meta property="og:image" content="https://azm.sorog.net/assets/azm-logo.png">
+  <link rel="icon" href="../assets/azm-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="survey.css?v=1">
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="ball" viewBox="0 0 48 48">
+    <circle class="b-skin" cx="24" cy="24" r="21"/><path class="b-ink" d="M24 15.5l8.1 5.9-3.1 9.5H19l-3.1-9.5z"/>
+    <path class="b-line" d="M24 15.5V7.6M32.1 21.4l7.6-2.5M29 30.9l4.7 6.4M19 30.9l-4.7 6.4M15.9 21.4l-7.6-2.5"/>
+    <path class="b-ink" d="M18.2 4.2L24 7.9l5.8-3.7A21 21 0 0 0 18.2 4.2zM44.9 21.4l-5.3-2.5-1.4-6.6a21 21 0 0 1 6.7 9.1zM37 40.6l-3.4-3.4 1.8-5.6 7.2.2a21 21 0 0 1-5.6 8.8zM11 40.6l3.4-3.4-1.8-5.6-7.2.2a21 21 0 0 0 5.6 8.8zM3.1 21.4l5.3-2.5 1.4-6.6a21 21 0 0 0-6.7 9.1z"/>
+  </symbol></svg>
+
+  <main class="page">
+    <header class="top">
+      <img src="../assets/azm-logo.webp" alt="أكاديمية عزم لكرة القدم" width="92" height="92">
+      <ol class="steps" aria-hidden="true"><li></li><li></li><li></li></ol>
+    </header>
+
+    <form novalidate>
+      <section data-step="1">
+        <h1 tabindex="-1" data-hello>كيف كانت الحصة المجانية؟</h1>
+        <p class="lead">رأيك يساعدنا نقدّم لأبنائنا تجربة أفضل. الاستبيان يأخذ دقيقة واحدة فقط.</p>
+        <div class="field">
+          <label for="name">اسمك</label>
+          <input id="name" name="name" type="text" autocomplete="name" maxlength="60" required aria-describedby="name-error">
+          <p class="error" id="name-error"></p>
+        </div>
+        <div class="field">
+          <label for="phone">رقم جوالك</label>
+          <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="20" placeholder="05XXXXXXXX" required aria-describedby="phone-error">
+          <p class="error" id="phone-error"></p>
+        </div>
+        <button class="btn gold" type="button" data-next="2">ابدأ الاستبيان</button>
+      </section>
+
+      <section data-step="2" hidden>
+        <h1 tabindex="-1">قيّم تجربتك معنا</h1>
+        <p class="lead">من كرة واحدة (ضعيف) إلى خمس كرات (ممتاز).</p>
+        <div data-rates></div>
+        <fieldset class="ask">
+          <legend>أكثر ما أعجبك؟ <small>اختياري، وتقدر تختار أكثر من إجابة</small></legend>
+          <div class="chips">
+            <label><input type="checkbox" name="liked" value="coaches"><span>أسلوب المدربين</span></label>
+            <label><input type="checkbox" name="liked" value="skills"><span>تطوير المهارات</span></label>
+            <label><input type="checkbox" name="liked" value="discipline"><span>الانضباط والقيم</span></label>
+            <label><input type="checkbox" name="liked" value="spirit"><span>روح الفريق</span></label>
+            <label><input type="checkbox" name="liked" value="venue"><span>الملعب</span></label>
+            <label><input type="checkbox" name="liked" value="timing"><span>مواعيد التدريب</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="ask" data-need="recommend">
+          <legend>هل تنصح أقاربك وأصدقاءك بأكاديمية عزم؟</legend>
+          <div class="chips three">
+            <label><input type="radio" name="recommend" value="yes"><span>نعم، أكيد</span></label>
+            <label><input type="radio" name="recommend" value="maybe"><span>ربما</span></label>
+            <label><input type="radio" name="recommend" value="no"><span>لا</span></label>
+          </div>
+          <p class="error" role="alert"></p>
+        </fieldset>
+        <div class="field ask">
+          <label for="comment">كلمة أو اقتراح تحب توصله لنا <small>اختياري</small></label>
+          <textarea id="comment" name="comment" maxlength="600" rows="3"></textarea>
+        </div>
+        <button class="btn gold" type="button" data-next="3">التالي</button>
+        <button class="btn plain" type="button" data-next="1">رجوع</button>
+      </section>
+
+      <section data-step="3" hidden>
+        <h1 tabindex="-1">هل ترغب في الاشتراك والاستفادة من الخصم؟</h1>
+        <p class="lead">أسعار الاشتراك بعد الخصم:</p>
+        <ul class="offers">
+          <li><span>شهر واحد</span><b>345 <small>ريال</small></b><s>475 ريال</s></li>
+          <li class="best"><em>الأوفر</em><span>3 شهور</span><b>900 <small>ريال</small></b><s>1425 ريال</s></li>
+        </ul>
+        <p class="error" data-send-error role="alert"></p>
+        <button class="btn gold" type="submit" value="yes">موافق، أرغب في الاشتراك</button>
+        <button class="btn line" type="submit" value="no">لا، شكرًا</button>
+        <button class="btn plain" type="button" data-next="2">رجوع</button>
+      </section>
+    </form>
+
+    <section class="end" data-step="yes" hidden>
+      <svg class="big-ball" aria-hidden="true"><use href="#ball"/></svg>
+      <h1 tabindex="-1">وصلنا رأيك، وحيّاك في عزم</h1>
+      <p class="lead">ننقلك الآن إلى صفحة التسجيل في متجر سلة…</p>
+      <a class="btn gold" data-salla>افتح صفحة التسجيل</a>
+    </section>
+
+    <section class="end" data-step="no" hidden>
+      <svg class="big-ball" aria-hidden="true"><use href="#ball"/></svg>
+      <h1 tabindex="-1">شكرًا لك<span data-thanks></span></h1>
+      <p class="lead">وصلنا رأيك ونقدّر وقتك. سعدنا بكم في أكاديمية عزم، وأبوابنا مفتوحة لكم دائمًا.</p>
+    </section>
+
+    <section class="end" data-step="done" hidden>
+      <svg class="big-ball" aria-hidden="true"><use href="#ball"/></svg>
+      <h1 tabindex="-1">وصلنا رأيك من قبل، شكرًا لك</h1>
+      <p class="lead">إذا رغبت في الاشتراك والاستفادة من الخصم، فالتسجيل من هنا:</p>
+      <a class="btn gold" data-salla>افتح صفحة التسجيل</a>
+    </section>
+    <noscript><p class="lead">فعّل JavaScript في المتصفح لعرض الاستبيان.</p></noscript>
+  </main>
+
+  <script src="../portal/config.js"></script>
+  <script src="survey.js?v=1"></script>
+</body>
+</html>

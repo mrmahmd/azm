@@ -1946,7 +1946,7 @@
         setTimeout(() => { if (st.section === 'manage') render(); }, 400);
         return;
       }
-      const t = e.target.closest('[data-trial-open], [data-trial-filter], [data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
+      const t = e.target.closest('[data-trial-open], [data-trial-filter], [data-trial-att], [data-trial-ask], [data-trial-survey], [data-coach-section], [data-coach-refresh], [data-coach-add], [data-coach-fix], [data-coach-filter], [data-coach-edit], [data-coach-delete], [data-coach-copy], [data-coach-renew], ' +
         '[data-uni-deliver], [data-uni-filter], [data-uni-pick], [data-uni-save], [data-uni-cancel], [data-coach-att], [data-att-mark], [data-att-save], [data-att-tab], [data-att-month], [data-att-day], [data-att-open], [data-att-back], ' +
         '[data-att-mode], [data-att-toggle], [data-att-cycle], [data-att-x], [data-att-accept], [data-att-rgroup], [data-att-export], [data-coach-month], [data-coach-eval], [data-coach-evaltab], [data-coach-evalall], [data-coach-report-wa], [data-coach-news-del], [data-coach-expense], [data-coach-custody], [data-manage], [data-wa-player], [data-my-kids]');
       if (!t || t.disabled) return;
