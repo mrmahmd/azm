@@ -1,0 +1,81 @@
+/* استبيان الحصة المجانية: نفس ألوان موقع عزم، والتقييم بكرات القدم */
+:root { --ink: #0b1712; --ink-2: #13231b; --ink-3: #1d3127; --gold: #d5a63e; --text: #f4f5f7; --soft: #b9c0c8; --line: rgba(197, 202, 209, .18); --bad: #ff9b88; --font: 'Alexandria', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; background: linear-gradient(180deg, #12261c, var(--ink) 420px) var(--ink); color: var(--text); font: 400 16px/1.8 var(--font); }
+[hidden] { display: none !important; }
+h1, p, ul, ol, fieldset { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+fieldset { min-width: 0; border: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; border-radius: 8px; }
+
+.page { width: 100%; max-width: 560px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top)) 18px calc(36px + env(safe-area-inset-bottom)); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 26px; }
+.top img { width: 72px; height: 72px; object-fit: contain; }
+.steps { display: flex; gap: 6px; width: 132px; }
+.steps li { flex: 1; height: 5px; border-radius: 5px; background: var(--ink-3); transition: background .3s; }
+.steps li.on { background: var(--gold); }
+
+h1 { font-size: 1.6rem; font-weight: 800; line-height: 1.45; text-wrap: balance; }
+h1:focus { outline: none; }
+.lead { margin-top: 8px; color: var(--soft); }
+small { font-size: 13px; font-weight: 400; color: var(--soft); }
+.error { color: var(--bad); font-size: 14px; font-weight: 700; }
+.error:not(:empty) { margin-top: 6px; }
+
+.field { margin-top: 18px; }
+.field label, legend { display: block; padding: 0; font-weight: 700; }
+.field input, .field textarea { display: block; width: 100%; margin-top: 6px; min-height: 54px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .06); font-size: 16px; }
+.field input[dir="ltr"] { text-align: right; }
+.field textarea { resize: vertical; }
+.field ::placeholder { color: #919aa3; }
+.field :is(input, textarea):focus { outline: 2px solid var(--gold); outline-offset: 0; border-color: var(--gold); border-radius: 14px; }
+.field [aria-invalid="true"] { border-color: var(--bad); }
+
+.btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 16px; background: none; font-weight: 800; text-align: center; text-decoration: none; cursor: pointer; }
+.btn.gold { margin-top: 26px; background: var(--gold); color: var(--ink); }
+.btn.gold:hover { background: #e2b754; }
+.btn.line { border: 1px solid var(--line); background: rgba(255, 255, 255, .05); }
+.btn.plain { min-height: 48px; margin-top: 4px; color: var(--soft); font-weight: 500; }
+.btn[disabled] { opacity: .6; cursor: default; }
+
+/* التقييم */
+.rate, .ask { padding: 18px 0; border-bottom: 1px solid var(--line); }
+.rate legend { float: inline-start; font-size: 1.02rem; }
+.rate output { display: block; text-align: end; color: var(--gold); font-weight: 700; min-height: 1.8em; }
+.balls { clear: both; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding-top: 8px; }
+.balls label { position: relative; display: grid; place-items: center; min-height: 56px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.balls input, .chips input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.balls svg { width: 44px; height: 44px; transition: transform .2s; }
+.balls .on, .big-ball { --skin: #fff; --edge: #fff; --patch: #0b1712; }
+.b-skin { fill: var(--skin, transparent); stroke: var(--edge, #74837b); stroke-width: 2; }
+.b-ink { fill: var(--patch, #3a4d43); }
+.b-line { fill: none; stroke-width: 1.6; stroke: var(--patch, #74837b); }
+.balls .on svg { transform: scale(1.06); filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .45)); }
+.balls label:has(:focus-visible) { outline: 3px solid var(--gold); border-radius: 12px; }
+
+.ask legend { float: inline-start; width: 100%; margin-bottom: 12px; }
+.ask legend small { display: block; }
+.chips { clear: both; display: flex; flex-wrap: wrap; gap: 8px; }
+.chips.three { display: grid; grid-template-columns: repeat(3, 1fr); }
+.chips label { position: relative; }
+.chips span { display: grid; place-items: center; min-height: 48px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .05); font-size: 14.5px; font-weight: 500; text-align: center; }
+.chips :checked + span { border-color: var(--gold); background: var(--gold); color: var(--ink); font-weight: 700; }
+.chips :focus-visible + span { outline: 3px solid var(--gold); outline-offset: 2px; }
+.field.ask { margin: 0; border: 0; padding-bottom: 0; }
+
+/* العرض */
+.offers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+.offers li { position: relative; display: grid; padding: 20px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--ink-2); }
+.offers .best { border: 2px solid var(--gold); }
+.offers em { position: absolute; top: -14px; inset-inline-start: 14px; padding: 1px 12px; border-radius: 20px; background: var(--gold); color: var(--ink); font-style: normal; font-size: 13px; font-weight: 800; }
+.offers b { font-size: 2.1rem; font-weight: 900; line-height: 1.4; }
+.offers s { color: var(--soft); font-size: 14px; }
+
+.end { overflow: hidden; padding-top: 8vh; text-align: center; }
+.big-ball { width: 96px; height: 96px; margin-bottom: 18px; animation: roll 1s cubic-bezier(.2, .7, .1, 1); }
+@keyframes roll { from { transform: translateX(-160px) rotate(-360deg); opacity: 0; } }
+@media (min-width: 640px) { .page { padding-top: 40px; } .balls svg { width: 50px; height: 50px; } }
+@media (max-width: 350px) { .balls svg { width: 38px; height: 38px; } .chips span { padding-inline: 10px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
