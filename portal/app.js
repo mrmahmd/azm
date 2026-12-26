@@ -554,7 +554,7 @@
       return false;
     }
     if (profile.role === 'support') {
-      if (['registration', 'trials', 'uniforms', 'problems', 'parents', 'apps', 'inbox'].indexOf(to) < 0) return false;
+      if (['registration', 'trials', 'uniforms', 'problems', 'parents', 'apps', 'activity', 'inbox'].indexOf(to) < 0) return false;
       navPush({ kind: 'support', area: to }); openSupport(to); return;
     }
     if (profile.role === 'super_admin' && ['finance', 'reports', 'players', 'uniforms', 'inbox'].indexOf(to) >= 0) { var st = { kind: 'super', tab: to }; navPush(st); applyState(st); return; }
