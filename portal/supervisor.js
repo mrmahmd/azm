@@ -149,10 +149,13 @@
         key + '" data-step="1" ' + (page < lastPage ? '' : 'disabled') + '>التالي</button></div>';
     }
     async function base() {
-      const [players, groups, subscriptionRows] = await Promise.all([read.roster(), read.groups(), read.subscriptions()]);
+      const [roster, groups, subscriptionRows, waiting] = await Promise.all([read.roster(), read.groups(), read.subscriptions(),
+        read.waiting().catch(error => { console.error(error); return []; })]);
+      // المالية تفضل على الاشتراكات الفعلية، والأعداد والحالات على كل اللي أضافهم الكابتن
+      const { players, rows } = D.addWaiting(roster, subscriptionRows, waiting);
       return {
         players, groups, subscriptionRows, playerIndex: D.index(players), groupIndex: D.index(groups),
-        subscriptionIndex: D.index(subscriptionRows), stats: D.subscriptionStats(subscriptionRows, players, now)
+        subscriptionIndex: D.index(subscriptionRows), stats: D.subscriptionStats(rows, players, now)
       };
     }
     async function fetchData(tab) {
@@ -270,7 +273,7 @@
       const trend = D.monthSeries(currentMonth).filter(month => month >= openingMonth && now >= openingDay).map(month => [
         D.monthName(month), D.newPlayers(stats.history, D.periodFor(month, 'month', now)).length
       ]);
-      const assigned = D.groupBy(stats.items.filter(item => item.player.status === 'active'), item => item.player.group_id);
+      const assigned = D.groupBy(stats.items.filter(item => item.player.status === 'active' || item.player.waiting), item => item.player.group_id);
       const distribution = [...assigned.entries()].map(([id, items]) => [groupName(data, id), items.length]);
       const dayData = D.groupBy(attendance, row => new Date(row.session.date + 'T00:00Z').getUTCDay());
       const days = dayNames.map((name, index) => {
@@ -307,7 +310,8 @@
         ['اللاعب', 'ولي الأمر', 'المجموعة', 'الاشتراك', 'الملف'],
         rows.map(({ player, state: subscriptionState }) => [
           escape(player.full_name), escape(person(data.parents.get(player.parent_id) || (player.guardian_name ? { full_name: player.guardian_name + ' (بدون حساب)' } : null))), escape(groupName(data, player.group_id)),
-          badge(subscriptionState), rowButton('player', player.id, 'عرض الملف')
+          badge(subscriptionState) + (player.waiting ? ' <span class="st st-off">' + (player.unnamed ? 'بانتظار تسجيل ولي الأمر' : 'بانتظار التفعيل') + '</span>' : ''),
+          player.unnamed ? '—' : rowButton('player', player.id, 'عرض الملف')
         ])));
     }
 
@@ -796,7 +800,7 @@
       const extraParts = parts.filter(([, value]) => value).map(([label, value]) => ' · ' + label + ' ' + amountFmt.format(value)).join('');
       const unregistered = items.filter(item => item.order?.status === 'available');
       const amountBySub = new Map(items.filter(item => item.subscription_id).map(item => [item.subscription_id, Number(item.amount)]));
-      const soon = data.stats.items.filter(entry => entry.row && !entry.upcoming && entry.row.end_date >= now && entry.row.end_date <= D.offsetDay(now, 30));
+      const soon = data.stats.items.filter(entry => entry.row && !entry.row.waiting && !entry.upcoming && entry.row.end_date >= now && entry.row.end_date <= D.offsetDay(now, 30));
       const expected = soon.reduce((total, entry) => total + (amountBySub.get(entry.row.id) || 0), 0);
       const seatLimit = data.settings?.offer_seats;
       const offerUsed = items.filter(item => item.is_offer).length;

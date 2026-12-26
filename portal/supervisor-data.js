@@ -71,6 +71,15 @@
     const parent = id => one('profiles', 'id,full_name,phone,status,last_login_at', id);
     const subscriptions = playerId => all('subscriptions', selectSubscription, ['id'],
       query => playerId ? query.eq('player_id', playerId) : query);
+    // لاعبين سجّلهم الكابتن في طلب ولسه اشتراكهم ما بدأش على المنصة (ولي الأمر ما سجّلش أو الطلب ما اتفعّلش)
+    // لو الدالة مش على قاعدة البيانات نقرأ الطلبات مباشرة (متاح لمن عنده صلاحية المالية)
+    async function waiting() {
+      const res = await sb.rpc('waiting_subscribers');
+      if (!res.error) return res.data || [];
+      const rows = await all('order_items', 'id,player_id,group_id,start_date,end_date,is_offer,created_at,order:salla_orders!inner(order_no,kind)', ['id'],
+        query => query.is('subscription_id', null).eq('order.kind', 'new'));
+      return rows.map(({ order, ...row }) => ({ ...row, order_no: order.order_no }));
+    }
     const attendance = (period, playerId) => all('attendance',
       'player_id,session_id,status,session:sessions!inner(date,group_id,is_cancelled)', ['session_id', 'player_id'], query => {
         query = query.eq('session.is_cancelled', false);
@@ -125,7 +134,7 @@
       }
       return (await Promise.all(pages)).flat();
     }
-    return { roster, groups, parents, parent, subscriptions, attendance, reports, settings, financeInputs, financeItems, activity, player, report, playerPayments, paymentActors };
+    return { roster, groups, parents, parent, subscriptions, waiting, attendance, reports, settings, financeInputs, financeItems, activity, player, report, playerPayments, paymentActors };
   }
 
   function index(rows) {
@@ -139,6 +148,24 @@
       groups.get(value).push(row);
     }
     return groups;
+  }
+
+  // العدد بيتحسب من إضافة الكابتن: كل ابن في طلب لسه ما بدأش يدخل كمشترك بتواريخ الطلب، من غير انتظار حساب ولي الأمر
+  function addWaiting(players, rows, waiting) {
+    const known = new Map(players.map(player => [player.id, player]));
+    const extra = [];
+    for (const item of waiting) {
+      if (!item.start_date || !item.end_date) continue;
+      const own = item.player_id && known.get(item.player_id);
+      if (item.player_id && !own) continue;
+      const id = own ? own.id : 'order:' + item.id;
+      if (own) known.set(id, { ...own, group_id: own.group_id || item.group_id, waiting: true });
+      else known.set(id, { id, member_no: null, full_name: 'طلب ' + item.order_no, group_id: item.group_id, status: 'active',
+        created_at: item.created_at, parent_id: null, waiting: true, unnamed: true });
+      extra.push({ id: 'order:' + item.id, player_id: id, plan: item.is_offer ? 'offer' : 'monthly', start_date: item.start_date,
+        end_date: item.end_date, created_at: item.created_at, waiting: true });
+    }
+    return { players: [...known.values()], rows: rows.concat(extra) };
   }
 
   function subscriptionStats(rows, players, now) {
@@ -161,7 +188,7 @@
     });
     const statuses = Object.fromEntries(['active', 'soon', 'upcoming', 'expired', 'none']
       .map(state => [state, items.filter(item => item.state === state).length]));
-    const offerUsed = new Set(rows.filter(row => row.plan === 'offer').map(row => row.player_id)).size;
+    const offerUsed = new Set(rows.filter(row => row.plan === 'offer' && !row.waiting).map(row => row.player_id)).size;
     return { history, items, statuses, offerUsed };
   }
 
@@ -170,7 +197,7 @@
     const lastMatureDate = offsetDay(todayDate, -30);
     for (const contracts of history.values()) {
       for (const [index, current] of contracts.entries()) {
-        if (current.end_date < period.start || current.end_date > period.through) continue;
+        if (current.waiting || current.end_date < period.start || current.end_date > period.through) continue;
         const deadline = offsetDay(current.end_date, 30);
         const next = contracts.slice(index + 1).find(row => row.end_date > current.end_date && row.start_date <= deadline);
         if (next || current.end_date <= lastMatureDate) items.push({ current, next });
@@ -224,6 +251,6 @@
 
   window.AZM_SUPERVISOR_DATA = {
     today, offsetDay, periodFor, monthSeries, monthName, number, readers, index, groupBy,
-    subscriptionStats, renewalStats, newPlayers, attendanceStats, ratio, financeStats
+    addWaiting, subscriptionStats, renewalStats, newPlayers, attendanceStats, ratio, financeStats
   };
 })();

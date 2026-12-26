@@ -283,7 +283,9 @@
           head('salla_orders').eq('status', 'available'),
           head('players').eq('status', 'active'),
           head('subscriptions').lte('start_date', today).gte('end_date', today),
-          head('uniform_orders').eq('status', 'pending')
+          head('uniform_orders').eq('status', 'pending'),
+          // أضافهم الكابتن في طلب ولسه اشتراكهم ما بدأش: بيتحسبوا من وقت الإضافة، مش من وقت تسجيل ولي الأمر
+          sb.from('order_items').select('start_date, end_date, order:salla_orders!inner(kind), player:players(status)').is('subscription_id', null).eq('order.kind', 'new')
         ]),
         findProblems(),
         // غياب آخر 3 أيام: الدعم يطمّن على اللاعب برسالة جاهزة (الرسائل عند الدعم بس)
@@ -292,6 +294,9 @@
         loadTrials().catch(e => console.error(e))
       ]);
       const n = i => counts[i].error ? '—' : counts[i].count ?? 0;
+      if (counts[5].error) console.error(counts[5].error);
+      const added = (counts[5].data || []).filter(i => i.start_date && i.end_date && i.player?.status !== 'archived');
+      const plus = (i, extra) => counts[i].error || counts[5].error ? '—' : (counts[i].count ?? 0) + extra;
       const { list, failed, pending, locked } = found;
       current.issues = list;
       setProblemCount(list.length, pending);
@@ -306,7 +311,7 @@
         stat('parents:locked', 'حسابات مقفولة', locked, locked ? 'bad' : '') +
         stat('problems', 'المشاكل' + (urgent ? ' (' + urgent + ' عاجل)' : ''), list.length, urgent ? 'bad' : '') + '</div>' +
         '<h3 class="sup-h">الأكاديمية</h3><div class="support-stats">' +
-        stat('parents:active', 'اللاعبون النشطون', n(2)) + stat('parents:active', 'الاشتراكات الجارية', n(3)) + '</div>' +
+        stat('parents:active', 'اللاعبون النشطون', plus(2, added.length)) + stat('parents:active', 'الاشتراكات الجارية', plus(3, added.filter(i => i.start_date <= today && i.end_date >= today).length)) + '</div>' +
         '<div class="sup-section"><div class="sup-section-head"><h3 class="sup-h">أهم المشاكل</h3>' + (list.length > 5 ? button('كل المشاكل (' + list.length + ')', 'data-area="problems"') : '') + '</div>' +
         (list.length ? issuesHtml(list, 5) : '<p class="support-empty">لا توجد مشكلات حاليًا 👌</p>') + '</div>' +
         '<div class="sup-section" data-apps-home></div><div data-act-home></div>' + absencesHtml(absent) +
