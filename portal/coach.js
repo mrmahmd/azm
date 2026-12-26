@@ -126,7 +126,7 @@
       ]);
       // إدارة لاعبين الأكاديمية كلها (شادي، إعداد player_managers): القائمة من دالة بتشوف كل المجموعات
       const canManage = !manageSet.error && manageSet.data === true;
-      const [manage, absences, trials] = canManage ? await Promise.all([sb.rpc('manage_players'), sb.rpc('manage_absences'), sb.rpc('trial_list')]) : [null, null, null];
+      const [manage, absences, trials, waitAll] = canManage ? await Promise.all([sb.rpc('manage_players'), sb.rpc('manage_absences'), sb.rpc('trial_list'), sb.rpc('waiting_subscribers')]) : [null, null, null, null];
       if (trials && trials.error) console.error(trials.error);
       if (absences && absences.error) console.error(absences.error);
       if (manage && manage.error) console.error(manage.error);
@@ -158,6 +158,10 @@
       for (const o of orders.data) for (const i of o.order_items || []) items.push(Object.assign(i, { order: o }));
       orders.data.forEach(o => (o.order_items || []).sort((a, b) => a.position - b.position));
       const mineIds = new Set(mine.map(g => g.id));
+      // أضافهم الكابتن في طلب ولسه اشتراكهم ما بدأش: بيتحسبوا في العدد من وقت الإضافة، مش من وقت تسجيل ولي الأمر
+      const waiting = items.filter(i => !i.subscription_id && i.order.kind === 'new' && i.start_date && i.end_date);
+      const waitingMine = waiting.filter(i => isSupport || (i.group_id ? mineIds.has(i.group_id) : (i.order.coach_id || i.order.created_by) === profile.id));
+      const waitingAll = waitAll && !waitAll.error ? waitAll.data || [] : waiting;
       const mySessions = sessions.data.filter(s => mineIds.has(s.group_id))
         .sort((a, b) => b.date.localeCompare(a.date) || b.start_time.localeCompare(a.start_time));
       const myPlayers = players.data.filter(p => p.status === 'active' && mineIds.has(p.group_id));
@@ -173,7 +177,7 @@
         sessions: mySessions, evals: reports.error ? [] : reports.data, evalsOff: Boolean(reports.error), news: myNews, myPlayers, uniforms: uniforms.error ? [] : uniforms.data,
         absences: absences && !absences.error ? absences.data || [] : [],
         trials: trials && !trials.error ? trials.data : null,
-        canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [],
+        waitingMine, waitingAll, canManage, manage: canManage && manage && !manage.error ? manage.data || [] : canManage ? null : [],
         uniformPrice: Number(priceSet && !priceSet.error && priceSet.data ? priceSet.data.value : 99) || 99 };
     }
 
@@ -328,7 +332,8 @@
     /* ---------- الأقسام ---------- */
     function viewHome(d) {
       const t = today(), dow = new Date().getDay();
-      const active = d.players.filter(p => p.state === 'active' || p.state === 'soon').length;
+      const active = d.players.filter(p => p.state === 'active' || p.state === 'soon').length +
+        d.waitingMine.filter(i => i.start_date <= t && i.end_date >= t).length;
       const soon = d.players.filter(p => p.state === 'soon').length;
       const list = alerts(d);
       const sessions = d.groups.flatMap(g => (g.group_slots || []).filter(s => s.weekday === dow).map(s => ({ g, s }))).sort((a, b) => a.s.start_time.localeCompare(b.s.start_time));
@@ -426,13 +431,18 @@
         '<button type="button" class="btn btn-ghost btn-sm" data-coach-copy="' + esc(o.order_no) + '">نسخ الرقم</button>' +
         (o.status === 'available' ? '<button type="button" class="btn btn-danger btn-sm" data-coach-delete="' + o.id + '">حذف</button>' : '') + '</div></article>';
     }
+    function waitingNote(n) {
+      return n ? '<p class="muted app-intro" style="margin-bottom:12px">منهم ' + n + ' بانتظار تسجيل وليّ الأمر، وتجد طلباتهم في «المشتركون الجدد».</p>' : '';
+    }
     function viewPlayers(d) {
       const stateNames = { active: ['نشط', 'ok'], soon: ['ينتهي قريبًا', 'warn'], upcoming: ['لم يبدأ بعد', 'info'], expired: ['منتهي', 'bad'], none: ['بدون اشتراك', 'off'], waiting: ['بانتظار المجموعة', 'warn'], frozen: ['مجمَّد', 'info'] };
       const needle = st.search.trim();
       const list = d.players.filter(p => (!st.group || (p.group_id || 'none') === st.group) && (!st.pstate || p.state === st.pstate) &&
         (!needle || [p.full_name, p.parent?.full_name, p.parent?.phone, p.parent?.username].some(v => (v || '').includes(needle))));
       const groupName = id => (d.allGroups.find(g => g.id === id) || {}).name || 'بدون مجموعة';
-      return '<h2 class="page-title">المشتركون <span class="muted">(' + list.length + ')</span></h2>' +
+      // اللي ولي أمرهم لسه ما سجّلش مالهمش ملف، فيتعدّوا في الإجمالي مع إشارة لمكانهم
+      const unnamed = needle || st.group || st.pstate ? 0 : d.waitingMine.filter(i => !i.player_id).length;
+      return '<h2 class="page-title">المشتركون <span class="muted">(' + (list.length + unnamed) + ')</span></h2>' + waitingNote(unnamed) +
         '<form class="c-filters" data-coach-players-filter><input type="search" name="search" placeholder="اسم اللاعب أو ولي الأمر أو الجوال" value="' + esc(st.search) + '">' +
         '<select name="group"><option value="">كل المجموعات</option>' + d.groups.map(g => '<option value="' + g.id + '"' + (st.group === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('') + '<option value="none"' + (st.group === 'none' ? ' selected' : '') + '>بدون مجموعة</option></select>' +
         '<select name="pstate"><option value="">كل الحالات</option>' + Object.entries(stateNames).map(([k, [l]]) => '<option value="' + k + '"' + (st.pstate === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
@@ -1360,13 +1370,15 @@
         (!m.coach || p.coach_id === m.coach) && (!m.group || (p.group_id || 'none') === m.group) &&
         (!needle || [p.full_name, String(p.member_no || ''), p.parent?.full_name, p.parent?.phone].some(v => (v || '').includes(needle))));
       const live = rows.filter(p => p.status === 'active');
+      const waitingOf = id => d.waitingAll.filter(i => (i.group_id ? coachOfGroup(i.group_id) : i.coach_id || i.order?.coach_id) === id).length;
+      const unnamed = needle || m.coach || m.group || m.state !== 'live' ? 0 : d.waitingAll.filter(i => !i.player_id).length;
       const groups = d.allGroups.slice().sort((a, b) => (parseInt(a.name.match(/\d+/)) || 0) - (parseInt(b.name.match(/\d+/)) || 0));
-      const kpis = d.coaches.map(c => '<div class="kpi" style="--c:var(--blue)"><b>' + live.filter(p => p.coach_id === c.id).length + '</b><span>مع ' + esc(captain(c.full_name)) + '</span></div>').join('');
+      const kpis = d.coaches.map(c => '<div class="kpi" style="--c:var(--blue)"><b>' + (live.filter(p => p.coach_id === c.id).length + waitingOf(c.id)) + '</b><span>مع ' + esc(captain(c.full_name)) + '</span></div>').join('');
       const freeNow = live.filter(p => p.current && p.current.is_free).length;
-      return '<div class="c-title-row"><h2 class="page-title">إدارة اللاعبين <span class="muted">(' + list.length + ')</span></h2>' +
+      return '<div class="c-title-row"><h2 class="page-title">إدارة اللاعبين <span class="muted">(' + (list.length + unnamed) + ')</span></h2>' +
         (preview ? '' : '<button type="button" class="btn btn-gold" data-manage="add:">＋ إضافة لاعب مباشر</button>') + '</div>' +
-        '<p class="muted app-intro" style="margin-bottom:12px">جميع لاعبي الأكاديمية. أضف لاعبًا مباشرة بدون حساب، وعدّل بياناته واشتراكه ومبلغه (أو اجعله مجانيًا)، وانقله أو جمّده أو أرشفه. كل عملية تُسجَّل باسمك، والمبالغ تظهر في المالية فورًا.</p>' +
-        '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--green)"><b>' + live.length + '</b><span>لاعب نشط</span></div>' + kpis +
+        '<p class="muted app-intro" style="margin-bottom:12px">جميع لاعبي الأكاديمية. أضف لاعبًا مباشرة بدون حساب، وعدّل بياناته واشتراكه ومبلغه (أو اجعله مجانيًا)، وانقله أو جمّده أو أرشفه. كل عملية تُسجَّل باسمك، والمبالغ تظهر في المالية فورًا.</p>' + waitingNote(unnamed) +
+        '<div class="kpis coach-kpis"><div class="kpi" style="--c:var(--green)"><b>' + (live.length + d.waitingAll.length) + '</b><span>لاعب نشط</span></div>' + kpis +
         '<div class="kpi" style="--c:var(--gold)"><b>' + rows.filter(p => p.state === 'frozen').length + '</b><span>مجمَّد</span></div>' +
         (freeNow ? '<div class="kpi" style="--c:var(--gold)"><b>' + freeNow + '</b><span>مجاني</span></div>' : '') +
         '<div class="kpi" style="--c:var(--text-soft)"><b>' + rows.filter(p => p.state === 'archived').length + '</b><span>مؤرشف</span></div></div>' +
