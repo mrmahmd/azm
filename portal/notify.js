@@ -125,6 +125,13 @@
     else if (device === 'on') rpc('push_left').catch(() => {}); // قفل التطبيق: التنبيه اللي كان مستني خروجه يرن دلوقتي
   });
 
+  // الآيفون بيعرض التنبيه بنفسه من غير sw.js، فالتطبيق المفتوح ما بيعرفش إن فيه جديد: نسأل كل دقيقة
+  if (ios) setInterval(async () => {
+    if (!me || !ready || document.hidden || device !== 'on') return;
+    const owner = me, ids = s => s.inbox.concat(s.auto).map(m => m.id).join();
+    try { const next = Object.assign({}, off, await rpc('push_state')); if (me === owner && ids(next) !== ids(st)) { st = next; paint(); } } catch (e) { /* النت فصل: نجرب الدقيقة الجاية */ }
+  }, 6e4);
+
   /* ---------- كارت التفعيل ---------- */
   const snoozed = () => { try { return Date.now() - Number(localStorage.getItem(LATER) || 0) < 14 * 864e5; } catch (e) { return false; } };
   const PITCH = staff ? ['فعّل تنبيهات الجوال', 'طلب جديد، عذر غياب، أو رسالة من الدعم: توصلك فورًا حتى والتطبيق مقفول.'] : ['خلّي كل جديد يوصلك', 'موعد التمرين والتقييم والزي: تنبيه على جوالك حتى والتطبيق مقفول.'];
